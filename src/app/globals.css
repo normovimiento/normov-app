@@ -257,3 +257,14 @@ header.top .in { max-width: none; padding-left: 20px; padding-right: 20px; }
 .seg-tabs button { gap: 8px; }
 .seg-tabs .seg-n { font-size: 12px; font-weight: 500; opacity: .75; }
 .seg-tabs button[aria-pressed='true'] .seg-n { opacity: .9; color: inherit; }
+
+/* Tabla con filtros por columna (components/tabla-filtrable.tsx) */
+.tf-btn { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
+.tf-btn:focus-visible { outline: 2px solid var(--bronze); outline-offset: 2px; }
+.tf-btn.on { color: var(--bronze-ink); font-weight: 700; }
+.tf-pop { position: fixed; z-index: 60; width: 280px; max-height: 390px; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / .22); }
+.tf-pop input[type="search"] { width: 100%; }
+.tf-lista { overflow: auto; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.tf-lista label { display: flex; gap: 8px; align-items: center; padding: 3px 4px; cursor: pointer; }
+.tf-lista label:hover { background: var(--surface-2); }
+.tf-total td { font-weight: 700; border-top: 2px solid var(--line); }

@@ -1,10 +1,11 @@
 import { createClient } from '@/lib/supabase/server';
-import { fecha, money } from '@/lib/format';
+import { money } from '@/lib/format';
 import { periodoDe, type PeriodoParams } from '@/lib/periodo';
 import { PeriodoSwitcher } from '@/components/periodo-switcher';
 import { TogglePeriodo } from '@/components/toggle-periodo';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,22 +52,22 @@ export default async function Cheques({ searchParams }: { searchParams: Promise<
       </div>
 
       <div className="panel">
-        <table>
-          <thead><tr><th>Vence</th><th>Días</th><th>Tipo</th><th>Cliente / proveedor</th><th>N°</th><th>Banco</th><th>Estado</th><th className="r">Monto</th><th /></tr></thead>
-          <tbody>
-            {rows.map((r) => {
-              const [cls, txt] = SEM[r.semaforo] ?? ['', r.semaforo];
-              return (
-                <tr key={r.id}>
-                  <td>{fecha(r.vencimiento)}</td><td className="r">{r.dias ?? '—'}</td><td>{r.tipo}</td><td>{r.contraparte ?? '—'}</td>
-                  <td>{r.numero ?? '—'}</td><td>{r.banco ?? '—'}</td><td>{r.estado}</td><td className="r">{money(r.monto)}</td>
-                  <td><span className={`pill ${cls}`}>{txt}</span></td>
-                </tr>
-              );
-            })}
-            {!rows.length && <tr><td colSpan={9} className="muted">No hay cheques activos{conPeriodo ? ' en el período.' : '.'}</td></tr>}
-          </tbody>
-        </table>
+        <TablaFiltrable
+          nombre="cheques" vacio={`No hay cheques activos${conPeriodo ? ' en el período.' : '.'}`}
+          columnas={[
+            { key: 'vence', titulo: 'Vence', tipo: 'fecha' }, { key: 'dias', titulo: 'Días', tipo: 'numero' }, { key: 'tipo', titulo: 'Tipo' },
+            { key: 'contraparte', titulo: 'Cliente / proveedor' }, { key: 'numero', titulo: 'N°' }, { key: 'banco', titulo: 'Banco' },
+            { key: 'estado', titulo: 'Estado' }, { key: 'monto', titulo: 'Monto', tipo: 'plata', sumar: true }, { key: 'semaforo', titulo: 'Semáforo' },
+          ]}
+          filas={rows.map((r) => {
+            const [cls, txt] = SEM[r.semaforo] ?? ['', r.semaforo];
+            return {
+              id: r.id,
+              v: { vence: r.vencimiento, dias: r.dias, tipo: r.tipo, contraparte: r.contraparte, numero: r.numero, banco: r.banco, estado: r.estado, monto: r.monto, semaforo: txt },
+              celdas: { semaforo: <span className={`pill ${cls}`}>{txt}</span> },
+            };
+          })}
+        />
       </div>
     </>
   );

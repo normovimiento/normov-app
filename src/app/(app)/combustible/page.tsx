@@ -1,16 +1,17 @@
 import { createClient } from '@/lib/supabase/server';
 import { fetchAll } from '@/lib/fetch-all';
 import { periodoDe, type PeriodoParams } from '@/lib/periodo';
-import { fecha, money, num1 } from '@/lib/format';
+import { money, num1 } from '@/lib/format';
 import { PeriodoSwitcher } from '@/components/periodo-switcher';
 import { Donut } from '@/components/donut';
 import { PrecioForm } from './precio-form';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 
 export const dynamic = 'force-dynamic';
 
-interface Carga { fecha: string | null; patente: string; es_camion: boolean; litros: number; tipo: string; estacion: string; chofer: string }
+interface Carga { id: string; remito: string | null; fecha: string | null; patente: string; es_camion: boolean; litros: number; tipo: string; estacion: string; chofer: string }
 
 export default async function Combustible({ searchParams }: { searchParams: Promise<PeriodoParams> }) {
   const acceso = await getAcceso();
@@ -20,7 +21,7 @@ export default async function Combustible({ searchParams }: { searchParams: Prom
 
   const [cargasRes, precioRes] = await Promise.all([
     fetchAll<Carga>((from, to) =>
-      supabase.from('cargas_combustible').select('fecha,patente,es_camion,litros,tipo,estacion,chofer')
+      supabase.from('cargas_combustible').select('id,remito,fecha,patente,es_camion,litros,tipo,estacion,chofer')
         .gte('fecha', per.desde).lte('fecha', per.hasta).order('fecha', { ascending: false }).order('id').range(from, to),
     ).then((rows) => ({ rows, error: null as string | null })).catch((e) => ({ rows: [] as Carga[], error: e.message as string })),
     supabase.from('precios_combustible').select('precio').order('vigente_desde', { ascending: false }).limit(1).maybeSingle(),
@@ -90,15 +91,17 @@ export default async function Combustible({ searchParams }: { searchParams: Prom
 
       <div className="panel">
         <h2 style={{ marginBottom: 12 }}>Cargas del período</h2>
-        <table>
-          <thead><tr><th>Fecha</th><th>Patente</th><th>Tipo</th><th>Estación</th><th>Chofer</th><th className="r">Litros</th></tr></thead>
-          <tbody>
-            {rows.slice(0, 500).map((r, i) => (
-              <tr key={i}><td>{fecha(r.fecha)}</td><td>{r.patente}</td><td>{r.tipo}</td><td>{r.estacion}</td><td>{r.chofer}</td><td className="r">{num1(r.litros)}</td></tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length > 500 && <p className="muted">Se muestran las primeras 500 de {rows.length}.</p>}
+        <TablaFiltrable
+          nombre="cargas" vacio="Sin cargas en el período."
+          columnas={[
+            { key: 'fecha', titulo: 'Fecha', tipo: 'fecha' }, { key: 'remito', titulo: 'Remito' }, { key: 'patente', titulo: 'Patente' }, { key: 'clase', titulo: 'Camión / máquina' },
+            { key: 'tipo', titulo: 'Tipo' }, { key: 'estacion', titulo: 'Estación' }, { key: 'chofer', titulo: 'Chofer' }, { key: 'litros', titulo: 'Litros', tipo: 'numero', sumar: true },
+          ]}
+          filas={rows.map((r) => ({
+            id: r.id,
+            v: { fecha: r.fecha, remito: r.remito, patente: r.patente, clase: r.es_camion ? 'Camión' : 'Máquina / equipo', tipo: r.tipo, estacion: r.estacion, chofer: r.chofer, litros: r.litros },
+          }))}
+        />
       </div>
     </>
   );

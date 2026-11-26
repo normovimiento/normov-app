@@ -114,6 +114,6 @@ test('el ingreso de una cobranza no se puede anular suelto; anular la cobranza l
   assert.equal(Number((await como(CAJA_W, () => q("select caja_apertura('2026-11-04') a"))).rows[0].a), 300 - 250 + 50);
 });
 
-test('solo se pueden cargar cobranzas en efectivo por ahora', async () => {
-  await falla(() => como(CLIENTES_W, () => q("select registrar_cobranza($1, '2026-11-05', 10, 'cheque', null, '[]'::jsonb, 'x')", [cliente])), /solo se cargan cobranzas en efectivo/);
+test('una forma de pago desconocida se rechaza', async () => {
+  await falla(() => como(CLIENTES_W, () => q("select registrar_cobranza($1, '2026-11-05', 10, 'canje', null, '[]'::jsonb, 'x')", [cliente])), /forma de pago desconocida/i);
 });

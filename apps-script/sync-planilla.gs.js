@@ -3,7 +3,7 @@
    (ej. el que procesa las cargas del artifact), dejalo como está. Después crear un disparador
    (ícono del reloj) para sincronizar() cada 15-30 minutos. */
 function sincronizar() {
-  const sheets = leerHojas_(['PRINCIPAL', 'Cta Clientes']);
+  const sheets = leerHojas_(['PRINCIPAL', 'Cta Clientes', 'REGISTRO CERTIFICADOS', 'CERT_ITEMS']);
   if (!sheets.PRINCIPAL) throw new Error('No se encontró la hoja PRINCIPAL.');
   enviar_('planilla', sheets);
 }

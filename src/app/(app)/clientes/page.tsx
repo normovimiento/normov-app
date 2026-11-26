@@ -3,17 +3,16 @@ import { createClient } from '@/lib/supabase/server';
 import { money } from '@/lib/format';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 import { CuentaCorriente, type CuentaFila, type CertPend, type CobranzaFila } from './cuenta';
 
 export const dynamic = 'force-dynamic';
 
 interface Saldo { nombre: string; ventas: number; cobranzas: number; saldo: number }
 
-async function tabla(fuente: string, q?: string) {
+async function tabla(fuente: string) {
   const supabase = await createClient();
-  let query = supabase.from('saldos_clientes_planilla').select('nombre,ventas,cobranzas,saldo').eq('fuente', fuente).order('saldo', { ascending: false }).limit(1000);
-  if (q) query = query.ilike('nombre', `%${q.replace(/[%,()]/g, ' ')}%`);
-  const { data, error } = await query;
+  const { data, error } = await supabase.from('saldos_clientes_planilla').select('nombre,ventas,cobranzas,saldo').eq('fuente', fuente).order('saldo', { ascending: false }).limit(1000);
   return { rows: (data ?? []) as Saldo[], error: error?.message ?? null };
 }
 
@@ -26,18 +25,14 @@ function Cuenta({ titulo, rows, error }: { titulo: string; rows: Saldo[]; error:
       <div className="kpis" style={{ marginBottom: 12 }}>
         <div className="kpi accent"><div className="l">Saldo</div><div className="v">{money(saldo)}</div></div>
       </div>
-      <table>
-        <thead><tr><th>Cliente</th><th className="r">Facturado</th><th className="r">Cobrado</th><th className="r">Saldo</th></tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.nombre}>
-              <td>{r.nombre}</td><td className="r">{money(r.ventas)}</td><td className="r">{money(r.cobranzas)}</td>
-              <td className="r"><strong>{money(r.saldo)}</strong></td>
-            </tr>
-          ))}
-          {!rows.length && <tr><td colSpan={4} className="muted">Sin datos. ¿Ya se importó esta planilla?</td></tr>}
-        </tbody>
-      </table>
+      <TablaFiltrable
+        nombre="clientes" vacio="Sin datos. ¿Ya se importó esta planilla?"
+        columnas={[
+          { key: 'nombre', titulo: 'Cliente' }, { key: 'ventas', titulo: 'Facturado', tipo: 'plata', sumar: true },
+          { key: 'cobranzas', titulo: 'Cobrado', tipo: 'plata', sumar: true }, { key: 'saldo', titulo: 'Saldo', tipo: 'plata', sumar: true },
+        ]}
+        filas={rows.map((r) => ({ id: r.nombre, v: { nombre: r.nombre, ventas: r.ventas, cobranzas: r.cobranzas, saldo: r.saldo } }))}
+      />
     </div>
   );
 }
@@ -74,15 +69,15 @@ async function cuentaCorriente() {
   };
 }
 
-export default async function Clientes({ searchParams }: { searchParams: Promise<{ q?: string; vista?: string }> }) {
+export default async function Clientes({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
   const acceso = await getAcceso();
   if (!acceso?.puedeVer('clientes')) return <SinAcceso seccion="Saldos de clientes" />;
-  const { q, vista } = await searchParams;
+  const { vista } = await searchParams;
   const planilla = vista === 'planilla';
 
   const datos = planilla ? null : await cuentaCorriente();
   const verPlanillas = planilla || (datos && !datos.listo);
-  const [cta, diego] = verPlanillas ? await Promise.all([tabla('cta_clientes', q), tabla('clientes_diego', q)]) : [null, null];
+  const [cta, diego] = verPlanillas ? await Promise.all([tabla('cta_clientes'), tabla('clientes_diego')]) : [null, null];
 
   return (
     <>
@@ -111,11 +106,6 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
           <p className="lede">
             Dos cuentas distintas, tal como las calculan hoy las planillas: no se suman entre sí. Sirven como referencia y para tomar los saldos iniciales.
           </p>
-          <form className="filters" method="get">
-            <input type="hidden" name="vista" value="planilla" />
-            <input type="search" name="q" defaultValue={q ?? ''} placeholder="Buscar cliente" aria-label="Buscar cliente" />
-            <button type="submit">Buscar</button>
-          </form>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%,460px),1fr))', gap: 16 }}>
             <Cuenta titulo="Cta Clientes (Planilla NORMOV)" rows={cta.rows} error={cta.error} />
             <Cuenta titulo="Clientes (NORMOV Diego)" rows={diego.rows} error={diego.error} />

@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState, useTransition } from 'react';
 import { Modal } from '@/components/modal';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 import { money, fecha as fmtFecha, certNo } from '@/lib/format';
 import { registrarCobranza, anularCobranza, guardarSaldosIniciales } from './actions';
 
@@ -17,17 +18,12 @@ export function CuentaCorriente({ cuentas, certs, cobranzas, clientes, planillas
   cuentas: CuentaFila[]; certs: CertPend[]; cobranzas: CobranzaFila[]; clientes: { id: string; nombre: string }[];
   planillas: { cta: SaldoPlanilla[]; diego: SaldoPlanilla[] }; puedeEscribir: boolean; hoy: string;
 }) {
-  const [q, setQ] = useState('');
   const [cobrando, setCobrando] = useState<CuentaFila | null>(null);
   const [inicial, setInicial] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const filas = useMemo(() => {
-    const t = q.trim().toUpperCase();
-    return cuentas.filter((c) => !t || c.nombre.toUpperCase().includes(t));
-  }, [cuentas, q]);
-  const total = filas.reduce((a, c) => a + saldoDe(c), 0);
+  const total = cuentas.reduce((a, c) => a + saldoDe(c), 0);
   const sinArrancar = cuentas.every((c) => !c.al);
 
   function anular(c: CobranzaFila) {
@@ -46,34 +42,29 @@ export function CuentaCorriente({ cuentas, certs, cobranzas, clientes, planillas
         </div>
       )}
       <div className="kpis">
-        <div className="kpi accent"><div className="l">Saldo a cobrar{q ? ' (filtrado)' : ''}</div><div className="v">{money(total)}</div></div>
-        <div className="kpi"><div className="l">Clientes con saldo</div><div className="v">{filas.filter((c) => saldoDe(c) > 0.5).length}</div></div>
+        <div className="kpi accent"><div className="l">Saldo a cobrar</div><div className="v">{money(total)}</div></div>
+        <div className="kpi"><div className="l">Clientes con saldo</div><div className="v">{cuentas.filter((c) => saldoDe(c) > 0.5).length}</div></div>
       </div>
 
-      <div className="filters">
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente" aria-label="Buscar cliente" />
-        {puedeEscribir && <button type="button" onClick={() => setInicial(true)}>Saldos iniciales…</button>}
-      </div>
+      {puedeEscribir && <div className="filters"><button type="button" onClick={() => setInicial(true)}>Saldos iniciales…</button></div>}
 
-      <div className="panel" style={{ overflowX: 'auto' }}>
-        <table>
-          <thead>
-            <tr><th>Cliente</th><th className="r">Saldo inicial</th><th className="r">Certificados aprobados</th><th className="r">Cobrado</th><th className="r">Saldo</th><th /></tr>
-          </thead>
-          <tbody>
-            {filas.map((c) => (
-              <tr key={c.clienteId}>
-                <td>{c.nombre}{c.al && <div className="muted" style={{ fontSize: 12 }}>desde {fmtFecha(c.al)}</div>}</td>
-                <td className="r">{money(c.saldoInicial)}</td>
-                <td className="r">{money(c.facturado)}</td>
-                <td className="r">{money(c.cobrado)}</td>
-                <td className="r"><strong>{money(saldoDe(c))}</strong></td>
-                <td className="r">{puedeEscribir && <button type="button" className="btn sm" onClick={() => setCobrando(c)}>Cobrar</button>}</td>
-              </tr>
-            ))}
-            {!filas.length && <tr><td colSpan={6} className="muted">Todavía no hay clientes con movimientos. Cargá los saldos iniciales o aprobá certificados.</td></tr>}
-          </tbody>
-        </table>
+      <div className="panel">
+        <TablaFiltrable
+          nombre="clientes" vacio="Todavía no hay clientes con movimientos. Cargá los saldos iniciales o aprobá certificados."
+          columnas={[
+            { key: 'nombre', titulo: 'Cliente' }, { key: 'inicial', titulo: 'Saldo inicial', tipo: 'plata', sumar: true },
+            { key: 'facturado', titulo: 'Certificados aprobados', tipo: 'plata', sumar: true }, { key: 'cobrado', titulo: 'Cobrado', tipo: 'plata', sumar: true },
+            { key: 'saldo', titulo: 'Saldo', tipo: 'plata', sumar: true }, { key: 'accion', titulo: '', fija: true },
+          ]}
+          filas={cuentas.map((c) => ({
+            id: c.clienteId,
+            v: { nombre: c.nombre, inicial: c.saldoInicial, facturado: c.facturado, cobrado: c.cobrado, saldo: saldoDe(c) },
+            celdas: {
+              ...(c.al ? { nombre: <>{c.nombre}<div className="muted" style={{ fontSize: 12 }}>desde {fmtFecha(c.al)}</div></> } : {}),
+              ...(puedeEscribir ? { accion: <button type="button" className="btn sm" onClick={() => setCobrando(c)}>Cobrar</button> } : { accion: ' ' }),
+            },
+          }))}
+        />
       </div>
 
       <h2>Últimas cobranzas</h2>
@@ -143,7 +134,7 @@ function ModalCobranza({ cuenta, certs, hoy, onCerrar }: { cuenta: CuentaFila; c
 
   return (
     <Modal titulo={`Cobrar a ${cuenta.nombre}`} onCerrar={onCerrar}>
-      <p className="muted" style={{ marginTop: 0 }}>Saldo actual: <strong>{money(saldoDe(cuenta))}</strong>. Cobranza en efectivo: entra sola a la caja del día elegido.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Saldo actual: <strong>{money(saldoDe(cuenta))}</strong>. Cobranza en efectivo: entra sola a la caja del día elegido. Para otra forma de pago, cobrá desde el certificado.</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <label className="fld">Monto cobrado
           <input inputMode="decimal" value={monto} autoFocus placeholder="0" onChange={(e) => { setMonto(e.target.value); repartir(aNum(e.target.value)); }} />

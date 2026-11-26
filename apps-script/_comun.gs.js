@@ -56,8 +56,19 @@ function enviar_(archivo, sheets) {
     throw new Error('Faltan SYNC_URL o SYNC_SECRET en Propiedades del script (Configuración del proyecto).');
   }
 
-  // Se manda comprimido (gzip): Vercel rechaza pedidos de más de ~4,5 MB y una planilla grande en JSON los pasa.
   const json = JSON.stringify({ archivo: archivo, sheets: sheets });
+
+  // Solo se manda si la planilla cambió desde el último envío que salió bien: leerla acá no le cuesta nada a Vercel,
+  // mandarla entera cada 5 minutos sí (Fast Origin Transfer). La huella se guarda recién cuando la app responde 200,
+  // así un envío que falla se reintenta en la próxima corrida aunque no haya cambios.
+  const claveHuella = 'ULTIMA_HUELLA_' + archivo;
+  const huella = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, json, Utilities.Charset.UTF_8));
+  if (props.getProperty(claveHuella) === huella) {
+    Logger.log('[' + archivo + '] sin cambios desde el último envío: no se manda nada.');
+    return;
+  }
+
+  // Se manda comprimido (gzip): Vercel rechaza pedidos de más de ~4,5 MB y una planilla grande en JSON los pasa.
   const comprimido = Utilities.gzip(Utilities.newBlob(json, 'application/json', 'sync.json'), 'sync.json.gz');
   const res = UrlFetchApp.fetch(url, {
     method: 'post',
@@ -73,7 +84,16 @@ function enviar_(archivo, sheets) {
     avisarError_(archivo, code + ': ' + texto);
     throw new Error('Sync de "' + archivo + '" falló (' + code + '): ' + texto);
   }
+  props.setProperty(claveHuella, huella);
   Logger.log('[' + archivo + '] ' + texto);
+}
+
+/** Para correr a mano (desde el editor de Apps Script) si hace falta reenviar todo aunque la planilla no haya cambiado,
+ *  por ejemplo después de corregir algo en la base. Olvida la huella y sincroniza. */
+function forzarSincronizar() {
+  const props = PropertiesService.getScriptProperties();
+  props.getKeys().forEach(function (k) { if (k.indexOf('ULTIMA_HUELLA_') === 0) props.deleteProperty(k); });
+  sincronizar();
 }
 
 /** Si falla, un mail simple. Poné tu email en Propiedades del script como AVISO_EMAIL (opcional).

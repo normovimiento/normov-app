@@ -27,6 +27,21 @@ export function hasher() {
   };
 }
 
+/** Filas que vinieron de la planilla y ya no están en ella (las borraron o las corrigieron: al editar un renglón
+ *  cambia su hash y el sync crea una fila nueva, así que la vieja queda huérfana).
+ *  Freno de seguridad: si sobra más del 20% (y más de 20 filas), probablemente la planilla llegó incompleta
+ *  o se leyó mal; en ese caso no se borra nada y se avisa. */
+export function filasHuerfanas(
+  existentes: { id: string; source_hash: string | null }[],
+  vigentes: { hashes: Set<string>; ids: Set<string> },
+): { borrar: string[]; frenado: boolean } {
+  const borrar = existentes
+    .filter((e) => !vigentes.ids.has(e.id) && !(e.source_hash && vigentes.hashes.has(e.source_hash)))
+    .map((e) => e.id);
+  const frenado = borrar.length > 20 && borrar.length > existentes.length * 0.2;
+  return { borrar: frenado ? [] : borrar, frenado };
+}
+
 /** Clave de un viaje sin número de remito: "SR-" + 12 caracteres del hash; las repetidas exactas suman -2, -3…
  *  La primera ocurrencia queda igual que siempre, así no se duplican los ya cargados. */
 export function hasherSinRemito() {

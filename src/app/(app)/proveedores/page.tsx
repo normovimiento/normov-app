@@ -2,20 +2,18 @@ import { createClient } from '@/lib/supabase/server';
 import { money } from '@/lib/format';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 
 export const dynamic = 'force-dynamic';
 
 interface Saldo { id: string; nombre: string; debe: number; haber: number; saldo: number; movimientos: number }
 
-export default async function Proveedores({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function Proveedores() {
   const acceso = await getAcceso();
   if (!acceso?.puedeVer('proveedores')) return <SinAcceso seccion="Saldos de proveedores" />;
-  const { q } = await searchParams;
   const supabase = await createClient();
 
-  let query = supabase.from('v_saldo_proveedores').select('*').order('saldo', { ascending: false }).limit(1000);
-  if (q) query = query.ilike('nombre', `%${q.replace(/[%,()]/g, ' ')}%`);
-  const { data, error } = await query;
+  const { data, error } = await supabase.from('v_saldo_proveedores').select('*').order('saldo', { ascending: false }).limit(1000);
   const rows = (data ?? []) as Saldo[];
 
   const debe = rows.reduce((a, r) => a + r.debe, 0);
@@ -26,11 +24,6 @@ export default async function Proveedores({ searchParams }: { searchParams: Prom
       <h1>Saldos de proveedores</h1>
       <p className="lede">Saldo = compras y gastos (Debe) menos pagos (Haber), acumulado de toda la cuenta corriente.</p>
 
-      <form className="filters" method="get">
-        <input type="search" name="q" defaultValue={q ?? ''} placeholder="Buscar proveedor" aria-label="Buscar proveedor" />
-        <button type="submit">Buscar</button>
-      </form>
-
       {error && <div className="banner err">{error.message}</div>}
 
       <div className="kpis">
@@ -40,18 +33,14 @@ export default async function Proveedores({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="panel">
-        <table>
-          <thead><tr><th>Proveedor</th><th className="r">Debe</th><th className="r">Haber</th><th className="r">Saldo</th><th className="r">Mov.</th></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>{r.nombre}</td><td className="r">{money(r.debe)}</td><td className="r">{money(r.haber)}</td>
-                <td className="r"><strong>{money(r.saldo)}</strong></td><td className="r muted">{r.movimientos}</td>
-              </tr>
-            ))}
-            {!rows.length && <tr><td colSpan={5} className="muted">Sin resultados.</td></tr>}
-          </tbody>
-        </table>
+        <TablaFiltrable
+          nombre="proveedores" vacio="Sin resultados."
+          columnas={[
+            { key: 'nombre', titulo: 'Proveedor' }, { key: 'debe', titulo: 'Debe', tipo: 'plata', sumar: true }, { key: 'haber', titulo: 'Haber', tipo: 'plata', sumar: true },
+            { key: 'saldo', titulo: 'Saldo', tipo: 'plata', sumar: true }, { key: 'mov', titulo: 'Mov.', tipo: 'numero' },
+          ]}
+          filas={rows.map((r) => ({ id: r.id, v: { nombre: r.nombre, debe: r.debe, haber: r.haber, saldo: r.saldo, mov: r.movimientos } }))}
+        />
       </div>
     </>
   );

@@ -9,6 +9,8 @@
      combustible → Planilla Combustible › Cargas
      proveedor   → NORMOV Diego 2026 › Cta Cte Proveedores
      cheque      → NORMOV Diego 2026 › Cheques
+     certEstado  → Planilla NORMOV 2026 › REGISTRO CERTIFICADOS (aprobar / anular)
+     cliente     → NORMOV Diego 2026 › Cta Cte Clientes (cobros de certificados)
 
    Configuración: usa las mismas Propiedades del script que el sync (SYNC_URL = https://tu-dominio/api/sync y SYNC_SECRET).
    Activador: función  llevarCargasDeLaApp  cada 5 minutos (reloj → Agregar activador → Basado en tiempo). */
@@ -60,5 +62,9 @@ function escribirCargaDeLaApp_(tipo, d) {
   if (tipo === 'combustible') return insertarTipo('combustible', mapCombustible(d));
   if (tipo === 'proveedor') return insertarTipo('proveedor', mapProveedor(d));
   if (tipo === 'cheque') return insertarTipo('cheque', mapCheque(d));
+  // Aprobar / anular un certificado: la función del tablero (escribe el Debe en Cta Cte Clientes, o lo borra)
+  if (tipo === 'certEstado') return cargaCertEstado(d);
+  // Cobro de un certificado: una fila Haber en Cta Cte Clientes. Cuando los cobros lo cubren, el tablero lo marca Pagado.
+  if (tipo === 'cliente') return insertarTipo('cliente', mapCliente(d));
   throw new Error('tipo desconocido: ' + tipo);
 }

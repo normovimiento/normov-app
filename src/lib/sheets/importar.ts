@@ -9,7 +9,8 @@ import {
   parsePrincipal, parseCtaClientes, parseClientesDiego, parseProveedores, parseCheques, parseCombustible,
   type Libro, type Unidad,
 } from './parsers';
-import { hasher, hasherSinRemito, partesMov, partesCheque, partesCarga, partesSinRemito } from './claves';
+import { parseCertificados } from './certificados';
+import { hasher, hasherSinRemito, partesMov, partesCheque, partesCarga, partesSinRemito, filasHuerfanas } from './claves';
 import { planificarRemitos, type Existente } from './emparejar';
 import { fetchAll } from '@/lib/fetch-all';
 
@@ -177,7 +178,28 @@ export async function importarPlanilla(libro: Libro, db: SupabaseClient): Promis
   const r = await importarRemitos(libro, db);
   const saldos = parseCtaClientes(libro);
   await reemplazarSaldos(db, 'cta_clientes', saldos);
-  return `${r.mensaje} Saldos clientes (cta_clientes): ${saldos.length}.`;
+  // Después de los viajes, así cada ítem de certificado encuentra el suyo.
+  const certs = await importarRegistroCertificados(libro, db);
+  return `${r.mensaje} Saldos clientes (cta_clientes): ${saldos.length}.${certs}`;
+}
+
+/** El registro de certificados no frena el resto de la planilla: si falla, se avisa en el resumen. */
+async function importarRegistroCertificados(libro: Libro, db: SupabaseClient): Promise<string> {
+  try {
+    const certs = parseCertificados(libro);
+    if (!certs) return '';
+    const { data, error } = await db.rpc('importar_certificados', { p: certs });
+    if (error) {
+      if (/permission denied/i.test(error.message)) return ' Certificados: solo entran con el sync automático.';
+      if (/importar_certificados|schema cache/i.test(error.message)) return ' Certificados: falta correr la migración 0020_registro_certificados.sql.';
+      throw new Error(error.message);
+    }
+    const r = data as { nuevos: number; actualizados: number; conflictos: number[] };
+    const choques = r.conflictos.length ? ` No se copiaron los N° ${r.conflictos.join(', ')}: en la app hay otro certificado con ese número.` : '';
+    return ` Certificados: ${r.nuevos} nuevos, ${r.actualizados} actualizados.${choques}`;
+  } catch (e) {
+    return ` Certificados: no se pudieron copiar (${e instanceof Error ? e.message : String(e)}).`;
+  }
 }
 
 // ───────────── proveedores (hoja Cta Cte Proveedores) ─────────────
@@ -254,7 +276,22 @@ export async function importarCargas(libro: Libro, db: SupabaseClient): Promise<
   return { n: filas.length, mensaje: `Cargas de combustible: ${filas.length}.` };
 }
 
-/** Sync de la Planilla Combustible. */
+/** Sync de la Planilla Combustible. Como trae la hoja Cargas completa, además de subir lo nuevo borra las cargas
+ *  que vinieron de la planilla y ya no están en ella (renglones corregidos o borrados). Lo cargado desde la app
+ *  (origen 'app') nunca se toca. El import de Excel no borra: el archivo puede ser parcial. */
 export async function importarCombustible(libro: Libro, db: SupabaseClient): Promise<string> {
-  return (await importarCargas(libro, db)).mensaje;
+  const rows = parseCombustible(libro);
+  const res = await importarCargas(libro, db);
+  if (!rows.length) return res.mensaje;
+  const hash = hasher();
+  const vigentes = {
+    hashes: new Set(rows.map((r) => hash(partesCarga(r)))),
+    ids: new Set(rows.map((r) => r.id).filter((x): x is string => !!x)),
+  };
+  const existentes = await fetchAll<{ id: string; source_hash: string | null }>((a, b) =>
+    db.from('cargas_combustible').select('id,source_hash').eq('origen', 'planilla').order('id').range(a, b));
+  const { borrar, frenado } = filasHuerfanas(existentes, vigentes);
+  if (frenado) return `${res.mensaje} No se borraron cargas viejas: sobraban demasiadas, revisar que la hoja Cargas esté completa.`;
+  for (const part of chunk(borrar, 200)) ok(await db.from('cargas_combustible').delete().in('id', part), 'cargas_combustible (borrar)');
+  return borrar.length ? `${res.mensaje} Borradas ${borrar.length} que ya no están en la planilla.` : res.mensaje;
 }

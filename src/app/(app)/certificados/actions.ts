@@ -2,6 +2,8 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso } from '@/lib/permisos';
+import { encolar } from '@/lib/sheets/cola';
+import { certNo, fecha as fechaCorta } from '@/lib/format';
 
 const SIN_PERMISO = 'No tenés permiso para cargar en Certificados.';
 
@@ -60,14 +62,67 @@ export async function guardarCertificado(p: CrearCertificadoPayload): Promise<{ 
   return { error: null, numero: (data as { numero: number } | null)?.numero ?? null };
 }
 
-export async function setEstado(id: string, estado: 'pendiente' | 'aprobado' | 'anulado') {
+const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Tucuman' });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const refrescar = (id: string) => { revalidatePath('/certificados'); revalidatePath(`/certificados/${id}`); revalidatePath('/clientes'); };
+
+export async function setEstado(id: string, estado: 'pendiente' | 'aprobado' | 'anulado'): Promise<{ error: string | null; aviso?: string | null }> {
   const acceso = await getAcceso();
   if (!acceso?.puedeEscribir('certificados')) return { error: SIN_PERMISO };
   if (estado === 'aprobado' && !acceso.esAdmin) return { error: 'Solo un administrador puede aprobar certificados.' };
   const supabase = await createClient();
+  // Antes de la migración 0020 no existe la columna origen: se sigue como certificado propio de la app.
+  const previo = await supabase.from('certificados').select('numero,origen').eq('id', id).maybeSingle();
+  const cert = previo.data as { numero: number; origen: string } | null;
+  const deLaPlanilla = cert?.origen === 'planilla';
+  if (deLaPlanilla && estado === 'pendiente') return { error: 'La planilla no permite volver a pendiente: anulalo y emití uno nuevo.' };
   const { data, error } = await supabase.from('certificados').update({ estado }).eq('id', id).select('id');
-  revalidatePath('/certificados');
+  refrescar(id);
   if (error) return { error: error.message };
   if (!data?.length) return { error: 'No se pudo modificar el certificado (¿ya no existe o no tenés permiso?).' };
-  return { error: null };
+  let aviso: string | null = null;
+  if (deLaPlanilla && cert) {
+    aviso = await encolar(supabase, 'certEstado', {
+      numero: cert.numero, estado: estado === 'aprobado' ? 'Aprobado' : 'Anulado', fecha: hoyAR(), autor: acceso.nombre || acceso.email,
+    });
+  }
+  return { error: null, aviso };
+}
+
+export interface CobroInput { certificadoId: string; monto: number; fecha: string; forma: 'efectivo' | 'transferencia' | 'cheque' | 'especie'; cheque: string; nota: string }
+
+/** Cobro parcial o total de un certificado aprobado. Queda como cobranza en la app y, si el certificado es de la planilla,
+ *  se copia como Haber en Cta Cte Clientes con el texto que la planilla usa para marcarlo Pagado sola. */
+export async function cobrarCertificado(c: CobroInput): Promise<{ error: string | null; aviso?: string | null }> {
+  const acceso = await getAcceso();
+  if (!acceso?.puedeEscribir('clientes')) return { error: 'Para registrar cobros necesitás permiso de carga en Saldos de clientes.' };
+  if (!UUID.test(c.certificadoId) || !/^\d{4}-\d{2}-\d{2}$/.test(c.fecha)) return { error: 'Datos inválidos.' };
+  const monto = Math.round(c.monto * 100) / 100;
+  if (!(monto > 0)) return { error: 'El monto cobrado tiene que ser mayor a cero.' };
+  const supabase = await createClient();
+  const { data, error: errCert } = await supabase.from('certificados')
+    .select('numero,emision,cliente_id,origen,cliente_planilla,unidad_negocio,clientes(razon_social)').eq('id', c.certificadoId).maybeSingle();
+  if (errCert) return { error: /column/.test(errCert.message) ? 'Falta correr la migración 0020_registro_certificados.sql en Supabase.' : errCert.message };
+  if (!data) return { error: 'No se encontró el certificado.' };
+  const cert = data as unknown as { numero: number; emision: string; cliente_id: string; origen: string; cliente_planilla: string | null; unidad_negocio: string | null; clientes: { razon_social: string } | null };
+  const autor = acceso.nombre || acceso.email;
+  const { error } = await supabase.rpc('registrar_cobranza', {
+    p_cliente: cert.cliente_id, p_fecha: c.fecha, p_monto: monto, p_medio: c.forma, p_obs: c.nota,
+    p_imputaciones: [{ certificado_id: c.certificadoId, monto }], p_autor: autor,
+  });
+  if (error) return { error: error.message };
+  let aviso: string | null = null;
+  if (cert.origen === 'planilla') {
+    const comp = `Certificado N° ${certNo(cert.numero)}`;
+    const mueve = c.forma === 'efectivo' || c.forma === 'transferencia';
+    aviso = await encolar(supabase, 'cliente', {
+      fecha: c.fecha, cliente: cert.cliente_planilla || cert.clientes?.razon_social || '', unidad: cert.unidad_negocio ?? '',
+      comprobante: comp, detalle: `Cobro del ${comp}`, debe: '', haber: monto,
+      forma: c.forma.charAt(0).toUpperCase() + c.forma.slice(1), cheque: c.cheque.trim(), fechaCobro: mueve ? c.fecha : '',
+      obs: `Cobra ${comp} del ${fechaCorta(cert.emision)}${c.nota.trim() ? ` · ${c.nota.trim()}` : ''}`, autor,
+    });
+  }
+  refrescar(c.certificadoId);
+  revalidatePath('/caja');
+  return { error: null, aviso };
 }

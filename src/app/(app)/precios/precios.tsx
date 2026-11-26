@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState, useTransition } from 'react';
 import { Modal } from '@/components/modal';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 import { money, fecha as fmtFecha } from '@/lib/format';
 import { clave } from '@/lib/precios';
 import { guardarPrecio, eliminarPrecio, guardarCosto, eliminarCosto } from './actions';
@@ -29,6 +30,7 @@ function estados<T extends { id: string; desde: string }>(filas: T[], grupo: (f:
   }
   return out;
 }
+const NOMBRE_ESTADO: Record<Estado, string> = { vigente: 'Vigente', programado: 'Desde esa fecha', anterior: 'Anterior' };
 const pillEstado = (e: Estado) => (e === 'vigente' ? <span className="pill good">Vigente</span> : e === 'programado' ? <span className="pill info">Desde esa fecha</span> : <span className="pill">Anterior</span>);
 
 export function Precios({ venta, costo, costoListo, clientes, materiales, canteras, puedeEditar, hoy }: {
@@ -50,7 +52,6 @@ export function Precios({ venta, costo, costoListo, clientes, materiales, canter
 
 // ───────────── venta ─────────────
 function Venta({ filas, clientes, materiales, puedeEditar, hoy }: { filas: FilaVenta[]; clientes: string[]; materiales: string[]; puedeEditar: boolean; hoy: string }) {
-  const [q, setQ] = useState('');
   const [tipo, setTipo] = useState<'todos' | 'minorista' | 'mayorista'>('todos');
   const [historial, setHistorial] = useState(false);
   const [editando, setEditando] = useState<FilaVenta | 'nuevo' | null>(null);
@@ -59,11 +60,10 @@ function Venta({ filas, clientes, materiales, puedeEditar, hoy }: { filas: FilaV
 
   const est = useMemo(() => estados(filas, (f) => `${clave(f.razon)}|${clave(f.material)}|${f.tipo}`, hoy), [filas, hoy]);
   const visibles = useMemo(() => {
-    const t = clave(q);
     return filas
-      .filter((f) => (tipo === 'todos' || f.tipo === tipo) && (!t || clave(f.razon).includes(t) || clave(f.material).includes(t)) && (historial || est.get(f.id) !== 'anterior'))
+      .filter((f) => (tipo === 'todos' || f.tipo === tipo) && (historial || est.get(f.id) !== 'anterior'))
       .sort((a, b) => (clave(a.razon) === 'GENERAL' ? 0 : 1) - (clave(b.razon) === 'GENERAL' ? 0 : 1) || a.razon.localeCompare(b.razon) || a.material.localeCompare(b.material) || a.tipo.localeCompare(b.tipo) || b.desde.localeCompare(a.desde));
-  }, [filas, q, tipo, historial, est]);
+  }, [filas, tipo, historial, est]);
 
   function borrar(f: FilaVenta) {
     if (!confirm(`¿Eliminar el precio de ${f.razon} · ${f.material} (${f.tipo}) vigente desde ${fmtFecha(f.desde)}?`)) return;
@@ -74,7 +74,6 @@ function Venta({ filas, clientes, materiales, puedeEditar, hoy }: { filas: FilaV
   return (
     <>
       <div className="filters" style={{ alignItems: 'center' }}>
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente o material" aria-label="Buscar" />
         <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} aria-label="Tipo">
           <option value="todos">Minorista y mayorista</option><option value="minorista">Solo minorista</option><option value="mayorista">Solo mayorista</option>
         </select>
@@ -82,33 +81,31 @@ function Venta({ filas, clientes, materiales, puedeEditar, hoy }: { filas: FilaV
         {puedeEditar && <button type="button" className="btn primary" style={{ marginLeft: 'auto' }} onClick={() => setEditando('nuevo')}>Nuevo precio</button>}
       </div>
       {error && <div className="banner err">{error}</div>}
-      <div className="panel" style={{ overflowX: 'auto' }}>
-        <table>
-          <thead><tr><th>Cliente</th><th>Material</th><th>Tipo</th><th>Rige desde</th><th className="r">Viaje 6 m³</th><th className="r">Por m³</th><th /><th /></tr></thead>
-          <tbody>
-            {visibles.map((f) => {
-              const e = est.get(f.id) ?? 'vigente';
-              return (
-                <tr key={f.id} style={e === 'anterior' ? { opacity: 0.55 } : undefined}>
-                  <td>{clave(f.razon) === 'GENERAL' ? <><strong>GENERAL</strong> <span className="muted" style={{ fontSize: 12 }}>(todos los demás)</span></> : f.razon}</td>
-                  <td>{f.material}</td>
-                  <td>{f.tipo === 'mayorista' ? 'Mayorista' : 'Minorista'}</td>
-                  <td>{fmtFecha(f.desde)}</td>
-                  <td className="r">{f.viaje6 != null ? money(f.viaje6) : '—'}</td>
-                  <td className="r"><strong>{money(f.m3)}</strong></td>
-                  <td>{pillEstado(e)}</td>
-                  <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                    {puedeEditar && <>
-                      <button type="button" className="btn sm" onClick={() => setEditando(f)}>Editar</button>{' '}
-                      <button type="button" className="btn sm danger" disabled={pending} onClick={() => borrar(f)}>Eliminar</button>
-                    </>}
-                  </td>
-                </tr>
-              );
-            })}
-            {!visibles.length && <tr><td colSpan={8} className="muted">No hay precios que coincidan.</td></tr>}
-          </tbody>
-        </table>
+      <div className="panel">
+        <TablaFiltrable
+          nombre="precios" vacio="No hay precios que coincidan."
+          columnas={[
+            { key: 'razon', titulo: 'Cliente' }, { key: 'material', titulo: 'Material' }, { key: 'tipo', titulo: 'Tipo' }, { key: 'desde', titulo: 'Rige desde', tipo: 'fecha' },
+            { key: 'viaje6', titulo: 'Viaje 6 m³', tipo: 'plata' }, { key: 'm3', titulo: 'Por m³', tipo: 'plata' }, { key: 'estado', titulo: 'Estado' }, { key: 'acciones', titulo: '', fija: true },
+          ]}
+          filas={visibles.map((f) => {
+            const e = est.get(f.id) ?? 'vigente';
+            return {
+              id: f.id,
+              v: { razon: f.razon, material: f.material, tipo: f.tipo === 'mayorista' ? 'Mayorista' : 'Minorista', desde: f.desde, viaje6: f.viaje6, m3: f.m3, estado: NOMBRE_ESTADO[e] },
+              celdas: {
+                ...(clave(f.razon) === 'GENERAL' ? { razon: <><strong>GENERAL</strong> <span className="muted" style={{ fontSize: 12 }}>(todos los demás)</span></> } : {}),
+                estado: pillEstado(e),
+                acciones: puedeEditar ? (
+                  <span style={{ whiteSpace: 'nowrap' }}>
+                    <button type="button" className="btn sm" onClick={() => setEditando(f)}>Editar</button>{' '}
+                    <button type="button" className="btn sm danger" disabled={pending} onClick={() => borrar(f)}>Eliminar</button>
+                  </span>
+                ) : ' ',
+              },
+            };
+          })}
+        />
       </div>
       {editando && <FormVenta fila={editando === 'nuevo' ? null : editando} clientes={clientes} materiales={materiales} hoy={hoy} onCerrar={() => setEditando(null)} />}
     </>
@@ -174,7 +171,6 @@ function FormVenta({ fila, clientes, materiales, hoy, onCerrar }: { fila: FilaVe
 
 // ───────────── costo ─────────────
 function Costo({ filas, costoListo, canteras, materiales, puedeEditar, hoy }: { filas: FilaCosto[]; costoListo: boolean; canteras: string[]; materiales: string[]; puedeEditar: boolean; hoy: string }) {
-  const [q, setQ] = useState('');
   const [historial, setHistorial] = useState(false);
   const [editando, setEditando] = useState<FilaCosto | 'nuevo' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -182,10 +178,9 @@ function Costo({ filas, costoListo, canteras, materiales, puedeEditar, hoy }: { 
 
   const est = useMemo(() => estados(filas, (f) => `${clave(f.cantera)}|${clave(f.material)}`, hoy), [filas, hoy]);
   const visibles = useMemo(() => {
-    const t = clave(q);
-    return filas.filter((f) => (!t || clave(f.cantera).includes(t) || clave(f.material).includes(t)) && (historial || est.get(f.id) !== 'anterior'))
+    return filas.filter((f) => historial || est.get(f.id) !== 'anterior')
       .sort((a, b) => a.cantera.localeCompare(b.cantera) || a.material.localeCompare(b.material) || b.desde.localeCompare(a.desde));
-  }, [filas, q, historial, est]);
+  }, [filas, historial, est]);
 
   function borrar(f: FilaCosto) {
     if (!confirm(`¿Eliminar el costo de ${f.material} en ${f.cantera} vigente desde ${fmtFecha(f.desde)}?`)) return;
@@ -196,32 +191,34 @@ function Costo({ filas, costoListo, canteras, materiales, puedeEditar, hoy }: { 
   return (
     <>
       <div className="filters" style={{ alignItems: 'center' }}>
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cantera o material" aria-label="Buscar" />
         <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={historial} onChange={(e) => setHistorial(e.target.checked)} style={{ minHeight: 'auto' }} /> Ver historial</label>
         {puedeEditar && costoListo && <button type="button" className="btn primary" style={{ marginLeft: 'auto' }} onClick={() => setEditando('nuevo')}>Nuevo costo</button>}
       </div>
       {error && <div className="banner err">{error}</div>}
-      <div className="panel" style={{ overflowX: 'auto' }}>
-        <table>
-          <thead><tr><th>Cantera</th><th>Material</th><th>Rige desde</th><th className="r">Costo por m³</th><th /><th /></tr></thead>
-          <tbody>
-            {visibles.map((f) => {
-              const e = est.get(f.id) ?? 'vigente';
-              return (
-                <tr key={f.id} style={e === 'anterior' ? { opacity: 0.55 } : undefined}>
-                  <td>{f.cantera}</td><td>{f.material}</td><td>{fmtFecha(f.desde)}</td><td className="r"><strong>{money(f.m3)}</strong></td><td>{pillEstado(e)}</td>
-                  <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                    {puedeEditar && <>
-                      <button type="button" className="btn sm" onClick={() => setEditando(f)}>Editar</button>{' '}
-                      <button type="button" className="btn sm danger" disabled={pending} onClick={() => borrar(f)}>Eliminar</button>
-                    </>}
-                  </td>
-                </tr>
-              );
-            })}
-            {!visibles.length && <tr><td colSpan={6} className="muted">{costoListo ? 'No hay costos que coincidan.' : 'Todavía no está la tabla de costos.'}</td></tr>}
-          </tbody>
-        </table>
+      <div className="panel">
+        <TablaFiltrable
+          nombre="costos" vacio={costoListo ? 'No hay costos que coincidan.' : 'Todavía no está la tabla de costos.'}
+          columnas={[
+            { key: 'cantera', titulo: 'Cantera' }, { key: 'material', titulo: 'Material' }, { key: 'desde', titulo: 'Rige desde', tipo: 'fecha' },
+            { key: 'm3', titulo: 'Costo por m³', tipo: 'plata' }, { key: 'estado', titulo: 'Estado' }, { key: 'acciones', titulo: '', fija: true },
+          ]}
+          filas={visibles.map((f) => {
+            const e = est.get(f.id) ?? 'vigente';
+            return {
+              id: f.id,
+              v: { cantera: f.cantera, material: f.material, desde: f.desde, m3: f.m3, estado: NOMBRE_ESTADO[e] },
+              celdas: {
+                estado: pillEstado(e),
+                acciones: puedeEditar ? (
+                  <span style={{ whiteSpace: 'nowrap' }}>
+                    <button type="button" className="btn sm" onClick={() => setEditando(f)}>Editar</button>{' '}
+                    <button type="button" className="btn sm danger" disabled={pending} onClick={() => borrar(f)}>Eliminar</button>
+                  </span>
+                ) : ' ',
+              },
+            };
+          })}
+        />
       </div>
       {editando && <FormCosto fila={editando === 'nuevo' ? null : editando} canteras={canteras} materiales={materiales} hoy={hoy} onCerrar={() => setEditando(null)} />}
     </>

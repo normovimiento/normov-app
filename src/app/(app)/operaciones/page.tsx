@@ -3,7 +3,7 @@ import { fetchAll } from '@/lib/fetch-all';
 import { periodoDe, rangoGrafico, hoyAR, type PeriodoParams } from '@/lib/periodo';
 import { chartBuckets } from '@/lib/chart-buckets';
 import { agrupar } from '@/lib/agrupar';
-import { fecha, money, num1, num2, remito } from '@/lib/format';
+import { money, num1, remito, UNIDAD } from '@/lib/format';
 import { conParams } from '@/lib/query';
 import { PeriodoSwitcher } from '@/components/periodo-switcher';
 import { FiltroMulti } from '@/components/filtro-multi';
@@ -13,6 +13,7 @@ import { GroupTable } from '@/components/group-table';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
 import { VerAdjunto } from '@/components/ver-adjunto';
+import { TablaFiltrable } from '@/components/tabla-filtrable';
 
 export const dynamic = 'force-dynamic';
 
@@ -123,6 +124,7 @@ export default async function Operaciones({ searchParams }: { searchParams: Prom
         <FiltroMulti name="cliente" label={agrupacion === 'razon' ? 'Cliente' : 'Cliente / obra'} opciones={uniq(enPeriodo.map(campoCliente))} />
         <FiltroMulti name="camion" label="Camión" opciones={uniq(enPeriodo.map((r) => r.camion))} />
         <FiltroMulti name="chofer" label="Chofer" opciones={uniq(enPeriodo.map((r) => r.chofer))} />
+        <a href="#viajes" className="chip">Ir a la lista de viajes ↓</a>
         {hayFiltros && <a href="?" className="pill bad" style={{ textDecoration: 'none' }}>Quitar filtros</a>}
         <a className="btn" style={{ marginLeft: 'auto' }} href={`/api/exportar?tipo=viajes&desde=${per.desde}&hasta=${per.hasta}`} title="Descarga los viajes del período, con las columnas de la planilla">Descargar Excel del período</a>
       </div>
@@ -167,31 +169,32 @@ export default async function Operaciones({ searchParams }: { searchParams: Prom
         <div className="panel"><h3 style={{ marginBottom: 10 }}>Por cantera</h3><GroupTable titulo="Cantera" rows={porCantera} /></div>
       </div>
 
-      <div className="panel">
-        <h3 style={{ marginBottom: 10 }}>Remitos</h3>
-        <table>
-          <thead>
-            <tr><th>Fecha</th><th>ID</th><th>Remito</th><th>{agrupacion === 'razon' ? 'Razón social' : 'Cliente / obra'}</th><th>Material</th><th>Camión</th><th>Chofer</th>
-              <th className="r">Cant.</th><th className="r">Precio</th><th className="r">Total</th><th /></tr>
-          </thead>
-          <tbody>
-            {filtrados.slice(0, 500).map((r) => (
-              <tr key={r.id}>
-                <td>{fecha(r.fecha)}</td>
-                <td className="muted" style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{r.id_viaje ?? '—'}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  {remito(r.numero)}{' '}
-                  {esRepetido(r) && <span className="pill warn" title="Hay otro viaje con este mismo número de remito y la misma fecha. Puede ser correcto (un remito para dos viajes) o una carga repetida.">repetido</span>}
-                </td>
-                <td>{campoCliente(r) ?? '—'}</td>
-                <td>{r.materiales?.nombre ?? '—'}</td><td>{r.camion ?? '—'}</td><td>{r.chofer ?? '—'}</td>
-                <td className="r">{num2(r.cantidad)}</td><td className="r">{money(r.precio)}</td><td className="r">{money(r.total)}</td>
-                <td>{r.foto_path && <VerAdjunto path={r.foto_path} etiqueta="Foto" />}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {filtrados.length > 500 && <p className="muted">Se muestran los primeros 500 de {filtrados.length}. Los totales incluyen todos.</p>}
+      <div className="panel" id="viajes">
+        <h3 style={{ marginBottom: 4 }}>Lista de viajes</h3>
+        <p className="note">Tocá el título de una columna para filtrarla u ordenarla, como en la planilla. Estos filtros actúan sobre la lista y su fila de totales; los de arriba, sobre toda la pantalla.</p>
+        <TablaFiltrable
+          nombre="viajes" vacio="Sin viajes en el período."
+          columnas={[
+            { key: 'fecha', titulo: 'Fecha', tipo: 'fecha' }, { key: 'idv', titulo: 'ID' }, { key: 'remito', titulo: 'Remito' },
+            { key: 'razon', titulo: 'Razón social' }, { key: 'obra', titulo: 'Cliente / obra' }, { key: 'cantera', titulo: 'Cantera' },
+            { key: 'material', titulo: 'Material' }, { key: 'camion', titulo: 'Camión' }, { key: 'chofer', titulo: 'Chofer' },
+            { key: 'cantidad', titulo: 'Cant.', tipo: 'numero', sumar: true }, { key: 'unidad', titulo: 'Unidad' },
+            { key: 'precio', titulo: 'Precio', tipo: 'plata' }, { key: 'total', titulo: 'Total', tipo: 'plata', sumar: true },
+            { key: 'foto', titulo: '', fija: true },
+          ]}
+          filas={filtrados.map((r) => ({
+            id: r.id,
+            v: {
+              fecha: r.fecha, idv: r.id_viaje ?? null, remito: remito(r.numero), razon: r.clientes?.razon_social ?? null, obra: r.obras?.nombre ?? null,
+              cantera: r.cantera, material: r.materiales?.nombre ?? null, camion: r.camion, chofer: r.chofer,
+              cantidad: r.cantidad, unidad: UNIDAD[r.materiales?.unidad ?? 'm3'] ?? null, precio: r.precio, total: r.total,
+            },
+            celdas: {
+              ...(esRepetido(r) ? { remito: <span style={{ whiteSpace: 'nowrap' }}>{remito(r.numero)} <span className="pill warn" title="Hay otro viaje con este mismo número de remito y la misma fecha. Puede ser correcto (un remito para dos viajes) o una carga repetida.">repetido</span></span> } : {}),
+              ...(r.foto_path ? { foto: <VerAdjunto path={r.foto_path} etiqueta="Foto" /> } : {}),
+            },
+          }))}
+        />
       </div>
     </>
   );
