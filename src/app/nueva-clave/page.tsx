@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/browser';
 
-/* Pantalla a la que llega el link del mail de recuperación: la sesión ya está abierta (la creó /auth/callback). */
+/* Cambiar la contraseña propia: se llega desde el botón "Contraseña" del encabezado (o desde el link del mail de
+   recuperación, cuando haya SMTP). En los dos casos la sesión ya está abierta. */
 export default function NuevaClave() {
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -31,6 +32,7 @@ export default function NuevaClave() {
           <button className="primary" type="submit" disabled={cargando}>{cargando ? 'Guardando…' : 'Guardar contraseña'}</button>
           {error && <div className="banner err" style={{ margin: 0 }}>{error}</div>}
         </form>
+        <p style={{ marginBottom: 0 }}><a href="/operaciones">Volver sin cambiarla</a></p>
       </div>
     </main>
   );

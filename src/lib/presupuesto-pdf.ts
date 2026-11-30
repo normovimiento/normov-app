@@ -120,35 +120,41 @@ export async function generarPresupuestoPdf(p: PresupuestoPdf, emisor: Emisor): 
   const COLS = columnas(v.hayIva);
   const anchoConcepto = COLS.find((c) => c.k === 'concepto')!.w;
   const PIE = M + 30;
+  // En la tabla, `y` es el borde de arriba de cada fila. Medidas para que el texto quede centrado entre las rayas:
+  // la letra de 9,5 pt sube ~7 pt sobre la línea base y baja ~2 pt; se deja el mismo aire (PAD) arriba y abajo.
+  const PAD = 6, SUBE = 7, BAJA = 2, INTERLINEA = 12;
   const cabecera = () => {
-    page.drawRectangle({ x: M, y: y - 6, width: ANCHO, height: 19, color: FONDO });
+    const alto = 20;
+    page.drawRectangle({ x: M, y: y - alto, width: ANCHO, height: alto, color: FONDO });
+    const base = y - alto / 2 - 3; // texto de 8,5 pt centrado en la franja
     let x = M;
-    for (const c of COLS) { txt(c.t, x + 4, y, { f: fB, t: 8.5, der: c.der ? x + c.w - 4 : undefined }); x += c.w; }
-    y -= 20;
+    for (const c of COLS) { txt(c.t, x + 4, base, { f: fB, t: 8.5, der: c.der ? x + c.w - 4 : undefined }); x += c.w; }
+    y -= alto;
   };
   const nuevaPagina = () => { page = doc.addPage(A4); y = A4[1] - M; };
   cabecera();
   for (const r of p.renglones) {
     const lineas = partir(r.concepto, fN, 9.5, anchoConcepto - 8);
-    const alto = lineas.length * 12 + 6;
-    if (y - alto < PIE + 10) { nuevaPagina(); cabecera(); }
+    const alto = PAD + SUBE + (lineas.length - 1) * INTERLINEA + BAJA + PAD;
+    if (y - alto < PIE) { nuevaPagina(); cabecera(); }
+    const base = y - PAD - SUBE;
     const celdas: Record<Col['k'], string> = {
       cant: cant.format(r.cantidad), unidad: r.unidad ?? '', concepto: '', precio: pesos(r.precio),
       iva: r.iva_incluido ? '' : `+ ${Math.round(ALICUOTA_IVA * 100)}%`, importe: pesos(importeRenglon(r)),
     };
     let x = M;
     COLS.forEach((c) => {
-      if (c.k === 'concepto') lineas.forEach((l, k) => txt(l, x + 4, y - k * 12));
-      else txt(celdas[c.k], x + 4, y, { der: c.der ? x + c.w - 4 : undefined, c: c.k === 'iva' ? GRIS : TINTA });
+      if (c.k === 'concepto') lineas.forEach((l, k) => txt(l, x + 4, base - k * INTERLINEA));
+      else txt(celdas[c.k], x + 4, base, { der: c.der ? x + c.w - 4 : undefined, c: c.k === 'iva' ? GRIS : TINTA });
       x += c.w;
     });
     y -= alto;
-    raya(y + 9);
+    raya(y);
   }
 
   // ───── totales ─────
-  if (y - 70 < PIE) nuevaPagina();
-  y -= 8;
+  if (y - 80 < PIE) nuevaPagina();
+  y -= 18;
   const xEt = M + ANCHO - 230;
   const fila = (et: string, v: string, fuerte = false) => {
     txt(et, xEt, y, { f: fuerte ? fB : fN, t: fuerte ? 11 : 9.5 });

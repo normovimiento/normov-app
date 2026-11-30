@@ -33,7 +33,7 @@ interface Group { titulo: string; items: Item[] }
 
 type Modo = 'open' | 'mini' | 'off';
 
-export function ShellClient({ pendientesCert, pendientesPedidos = 0, visibles, children }: { pendientesCert: number; pendientesPedidos?: number; visibles: string[]; children: React.ReactNode }) {
+export function ShellClient({ pendientesCert, pendientesPedidos = 0, pendientesUsuarios = 0, visibles, children }: { pendientesCert: number; pendientesPedidos?: number; pendientesUsuarios?: number; visibles: string[]; children: React.ReactNode }) {
   const pathname = usePathname();
   const [modo, setModo] = useState<Modo>('open');
   const [drawer, setDrawer] = useState(false);
@@ -89,7 +89,7 @@ export function ShellClient({ pendientesCert, pendientesPedidos = 0, visibles, c
       { href: '/cargar', label: 'Cargar datos', icon: 'load' },
     ] },
     { titulo: 'Sistema', items: [
-      { href: '/usuarios', label: 'Usuarios', icon: 'usuarios' },
+      { href: '/usuarios', label: 'Usuarios', icon: 'usuarios', badge: pendientesUsuarios || undefined },
       { href: '/sistema', label: 'Sistema', icon: 'sistema' },
     ] },
   ];

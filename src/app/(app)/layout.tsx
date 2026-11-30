@@ -1,8 +1,10 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso, rutasVisibles, etiquetaRol } from '@/lib/permisos';
+import { contarPendientes } from '@/lib/usuarios-pendientes';
 import { ShellClient } from '@/components/shell-client';
 import { MenuButton } from '@/components/menu-button';
+import { CuentaPendiente } from '@/components/cuenta-pendiente';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const acceso = await getAcceso();
@@ -23,6 +25,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     pendientesPedidos = error ? 0 : count ?? 0;
   }
 
+  // Cuentas nuevas esperando que un administrador les asigne permisos
+  const pendientesUsuarios = acceso.esAdmin ? await contarPendientes(await createClient()) : 0;
+
   return (
     <>
       <header className="top">
@@ -30,17 +35,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="wordmark">NOR <b>MOV</b></div>
           <div className="user">
             <span>{acceso.nombre || acceso.email} · {etiquetaRol(acceso)}</span>
+            <form action="/nueva-clave" method="get"><button type="submit" title="Cambiar mi contraseña">Contraseña</button></form>
             <form action="/auth/signout" method="post"><button type="submit">Salir</button></form>
           </div>
           {acceso.activo && <MenuButton />}
         </div>
       </header>
       {!acceso.activo ? (
-        <main className="wrap">
-          <div className="banner">Tu cuenta ({acceso.email}) todavía no tiene acceso. Pedile a un administrador que te habilite.</div>
-        </main>
+        <CuentaPendiente email={acceso.email} nombre={acceso.nombre} />
       ) : (
-        <ShellClient pendientesCert={pendientesCert} pendientesPedidos={pendientesPedidos} visibles={rutasVisibles(acceso)}>{children}</ShellClient>
+        <ShellClient pendientesCert={pendientesCert} pendientesPedidos={pendientesPedidos} pendientesUsuarios={pendientesUsuarios} visibles={rutasVisibles(acceso)}>{children}</ShellClient>
       )}
     </>
   );

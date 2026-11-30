@@ -5,6 +5,8 @@ import { guardarUsuario, crearUsuario, cambiarPassword, type Estado, type Preset
 
 export interface UsuarioVista {
   id: string; email: string; nombre: string; estado: Estado; niveles: Record<Modulo, Nivel>; esYo: boolean;
+  /** Cuenta nueva que todavía no recibió permisos. */
+  pendiente: boolean;
 }
 
 const ESTADOS: { key: Estado; label: string }[] = [
@@ -50,6 +52,7 @@ function Tarjeta({ u }: { u: UsuarioVista }) {
         <div style={{ display: 'grid', gap: 4 }}>
           <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre" aria-label="Nombre" style={{ fontWeight: 600, minWidth: 220 }} />
           <span className="muted" style={{ fontSize: 13 }}>{u.email}{u.esYo ? ' · sos vos' : ''}</span>
+          {u.pendiente && <span><span className="pill warn">Pendiente de aprobación</span></span>}
         </div>
         <select value={estado} onChange={(e) => setEstado(e.target.value as Estado)} aria-label="Tipo de cuenta" disabled={u.esYo}>
           {ESTADOS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
@@ -77,6 +80,15 @@ function Tarjeta({ u }: { u: UsuarioVista }) {
         </>
       )}
       {estado === 'admin' && <p className="note" style={{ marginTop: 12 }}>Los administradores acceden a todas las secciones, aprueban certificados y gestionan usuarios.</p>}
+      {estado === 'sin_acceso' && u.pendiente && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <span className="muted" style={{ fontSize: 12.5 }}>Aprobar como:</span>
+          <button type="button" className="btn sm" onClick={() => { setEstado('usuario'); setNiveles(todos('lectura')); }}>Usuario que solo ve</button>
+          <button type="button" className="btn sm" onClick={() => { setEstado('usuario'); setNiveles(todos('escritura')); }}>Usuario que ve y carga</button>
+          <button type="button" className="btn sm" onClick={() => setEstado('admin')}>Administrador</button>
+          <span className="muted" style={{ fontSize: 12.5 }}>Después ajustá las secciones y tocá Guardar.</span>
+        </div>
+      )}
       {estado === 'sin_acceso' && <p className="note" style={{ marginTop: 12 }}>No puede entrar a la app hasta que lo pases a &quot;Usuario&quot; o &quot;Administrador&quot;.</p>}
 
       <div className="row" style={{ marginTop: 12, justifyContent: 'space-between' }}>
@@ -131,5 +143,19 @@ export function NuevoUsuario() {
 }
 
 export function ListaUsuarios({ usuarios }: { usuarios: UsuarioVista[] }) {
-  return <>{usuarios.map((u) => <Tarjeta key={u.id} u={u} />)}</>;
+  const pendientes = usuarios.filter((u) => u.pendiente);
+  const resto = usuarios.filter((u) => !u.pendiente);
+  return (
+    <>
+      {pendientes.length > 0 && (
+        <>
+          <h2>Pendientes de aprobación ({pendientes.length})</h2>
+          <p className="note" style={{ marginBottom: 10 }}>Crearon su cuenta y esperan permisos. Hasta que los guardes no pueden ver nada.</p>
+          {pendientes.map((u) => <Tarjeta key={u.id} u={u} />)}
+          <h2>Usuarios</h2>
+        </>
+      )}
+      {resto.map((u) => <Tarjeta key={u.id} u={u} />)}
+    </>
+  );
 }

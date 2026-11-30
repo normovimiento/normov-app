@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso, MODULOS, type Modulo, type Nivel } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
+import { esPendiente } from '@/lib/usuarios-pendientes';
 import { ListaUsuarios, NuevoUsuario, type UsuarioVista } from './editor';
 
 export const dynamic = 'force-dynamic';
@@ -46,6 +47,7 @@ export default async function Usuarios() {
       estado: p.rol === 'admin' ? 'admin' : p.rol === 'sin_acceso' ? 'sin_acceso' : 'usuario',
       niveles: Object.fromEntries(MODULOS.map((m) => [m.key, propios[m.key] ?? 'ninguno'])) as Record<Modulo, Nivel>,
       esYo: p.id === acceso.userId,
+      pendiente: esPendiente(p.rol, porUsuario.has(p.id)),
     };
   });
 
@@ -55,7 +57,8 @@ export default async function Usuarios() {
       <p className="lede">
         Quién puede entrar y qué puede hacer en cada sección: <strong>Solo ver</strong> (consulta, sin poder cambiar nada)
         o <strong>Ver y cargar</strong>. Los administradores acceden a todo y son los únicos que aprueban certificados.
-        Estos permisos los hace cumplir la base de datos, no solo la pantalla.
+        Estos permisos los hace cumplir la base de datos, no solo la pantalla. Quien crea su cuenta desde el login
+        aparece en <strong>Pendientes de aprobación</strong> hasta que le asignes permisos.
       </p>
       {perfiles.error && <div className="banner err">{perfiles.error.message}</div>}
       <NuevoUsuario />
