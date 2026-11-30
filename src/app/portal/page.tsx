@@ -11,7 +11,13 @@ interface Fila {
   id: string; numero: number; obra_id: string | null; fecha_entrega: string | null; estado: PedidoPortal['estado'];
   nota: string | null; respuesta: string | null; creado: string; obras: { nombre: string } | null;
   materiales_otros?: { descripcion: string; cantidad: number }[];
+  autor: string | null; confirmado: string | null; creado_por?: string | null;
 }
+
+/** Fecha y hora en Tucumán, para mostrar cuándo se pidió y cuándo se confirmó. */
+const fechaHora = (iso: string | null) => iso
+  ? new Date(iso).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  : null;
 
 export default async function Portal() {
   const acceso = await getAcceso();
@@ -25,11 +31,16 @@ export default async function Portal() {
     );
   }
   const supabase = await createClient();
-  const campos = 'id,numero,obra_id,fecha_entrega,estado,nota,respuesta,creado,materiales_otros,obras(nombre)';
-  const [clienteRes, abiertosRes, cerradosRes, obrasRes, materialesRes] = await Promise.all([
-    supabase.from('clientes').select('razon_social').eq('id', acceso.clienteId).maybeSingle(),
+  // creado_por existe desde la migración 0028: si todavía no está, se lee sin él
+  const pedir = async (campos: string) => Promise.all([
     supabase.from('pedidos').select(campos).in('estado', ABIERTOS).order('numero', { ascending: false }).limit(200),
     supabase.from('pedidos').select(campos).in('estado', ['completado', 'cancelado']).order('numero', { ascending: false }).limit(15),
+  ]);
+  const base = 'id,numero,obra_id,fecha_entrega,estado,nota,respuesta,creado,autor,confirmado,materiales_otros,obras(nombre)';
+  let [abiertosRes, cerradosRes] = await pedir(base + ',creado_por');
+  if (abiertosRes.error) [abiertosRes, cerradosRes] = await pedir(base);
+  const [clienteRes, obrasRes, materialesRes] = await Promise.all([
+    supabase.from('clientes').select('razon_social').eq('id', acceso.clienteId).maybeSingle(),
     supabase.from('obras').select('id,nombre').order('nombre').limit(1000),
     supabase.from('materiales').select('id,nombre,unidad,en_portal').order('nombre').limit(500),
   ]);
@@ -58,7 +69,8 @@ export default async function Portal() {
 
   const pedidos: PedidoPortal[] = filas.map((f) => ({
     id: f.id, numero: f.numero, obraId: f.obra_id, obra: f.obras?.nombre ?? null, fechaEntrega: f.fecha_entrega, estado: f.estado,
-    nota: f.nota, respuesta: f.respuesta, creado: f.creado, otros: f.materiales_otros ?? [],
+    nota: f.nota, respuesta: f.respuesta, creado: fechaHora(f.creado) ?? '', otros: f.materiales_otros ?? [],
+    autor: f.autor, esMio: f.creado_por === acceso.userId, confirmado: fechaHora(f.confirmado),
     items: (itemsDe.get(f.id) ?? []).sort((x, y) => x.material.localeCompare(y.material)),
   }));
   const cat: CatalogoPortal = {

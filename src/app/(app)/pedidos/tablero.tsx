@@ -17,8 +17,8 @@ export interface PedidoCard {
   items: { itemId: string; materialId: string; material: string; unidad: string; pedido: number; entregado: number; conRemito: number }[];
   viajes: number; pct: number;
   segmento: 'minorista' | 'mayorista';
-  /** Lo hizo el cliente desde el portal. */
-  web?: boolean;
+  /** Si lo hizo el cliente desde el portal: quién lo pidió. */
+  web?: string;
   /** Próximo día con viajes planificados todavía sin hacer (Planeación), o null si no hay */
   plan: { fecha: string; m3: number; viajes: number; camiones: string[] } | null;
 }
@@ -178,7 +178,7 @@ function Tarjeta({ p, hoy, planListo, puedeCargar, puedeVincular, puedeCargarVia
         <span className="muted">#{p.numero}</span>
         <span className={`pill ${pr.clase}`}>{pr.label}</span>
         {p.segmento === 'mayorista' && <span className="pill bronze" title="Pedido mayorista: viajes de más de 12 m³">Mayorista</span>}
-        {p.web && <span className="pill info" title="Lo hizo el cliente desde el portal">Pedido web</span>}
+        {p.web && <span className="pill info" title={`Lo pidió ${p.web} desde el portal de clientes`}>Pedido web</span>}
         <span className={`pill ${pl.clase}`} style={{ marginLeft: 'auto' }}>{pl.texto}</span>
       </div>
       <div className="kcard-cli">{p.cliente}</div>

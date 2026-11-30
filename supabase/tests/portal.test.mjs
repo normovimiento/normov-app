@@ -176,3 +176,35 @@ test('al confirmar, cada "Otro" se reemplaza por un material real (y se suma si 
   const nombres = await como(CLI_UNO, async () => (await q('select nombre from materiales order by nombre')).rows.map((r) => r.nombre));
   assert.deepEqual(nombres, ['ARENA', 'HORAS', 'PIEDRA']);
 });
+
+test('cada pedido guarda quién lo hizo; los usuarios del mismo cliente ven los de todos, con fecha y confirmación', async () => {
+  const CLI_UNO_B = '00000000-0000-0000-0000-0000000000e7';
+  await q('insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)', [CLI_UNO_B, 'c1b@test.com', JSON.stringify({ full_name: 'Cliente de prueba 2' })]);
+  await q("update profiles set rol = 'cliente', cliente_id = $2 where id = $1", [CLI_UNO_B, uno]);
+  await q("update profiles set nombre = 'Cliente de prueba 1' where id = $1", [CLI_UNO]);
+
+  const p1 = await pedir(CLI_UNO);
+  const p2 = await pedir(CLI_UNO_B);
+  await como(PED_W, () => q("select confirmar_pedido($1, null, 'normal', null, null, 'Pedidos W')", [p1]));
+
+  // El otro usuario de la misma empresa ve los dos pedidos, quién los hizo, cuándo y cuándo se confirmó
+  const vistos = await como(CLI_UNO_B, async () =>
+    (await q('select id, autor, creado_por, creado, confirmado from pedidos where id in ($1, $2) order by numero', [p1, p2])).rows);
+  assert.equal(vistos.length, 2);
+  assert.deepEqual(vistos.map((r) => [r.autor, r.creado_por]), [['Cliente de prueba 1', CLI_UNO], ['Cliente de prueba 2', CLI_UNO_B]]);
+  assert.ok(vistos[0].creado && vistos[0].confirmado);
+  assert.equal(vistos[1].confirmado, null);
+
+  // Otra empresa no los ve; y no puede leer los perfiles de los demás usuarios
+  assert.equal((await como(CLI_DOS, async () => (await q('select count(*)::int n from pedidos where id in ($1, $2)', [p1, p2])).rows[0].n)), 0);
+  assert.equal((await como(CLI_UNO_B, async () => (await q('select count(*)::int n from profiles')).rows[0].n)), 1);
+
+  // Si lo cancela otro usuario de la misma empresa, queda quién fue
+  await como(CLI_UNO, () => q('select cliente_cancelar_pedido($1)', [p2]));
+  assert.equal((await q('select respuesta from pedidos where id = $1', [p2])).rows[0].respuesta, 'Cancelado por Cliente de prueba 1.');
+});
+
+test('los pedidos que carga el personal también guardan quién los hizo', async () => {
+  const id = await como(PED_W, async () => (await q("select guardar_pedido(null, $1, null, 'normal', null, $2::jsonb, 'Pedidos W') as id", [uno, items()])).rows[0].id);
+  assert.equal((await q('select creado_por from pedidos where id = $1', [id])).rows[0].creado_por, PED_W);
+});

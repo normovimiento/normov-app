@@ -94,8 +94,8 @@ export default async function Pedidos() {
   );
   // Pedidos hechos desde el portal de clientes (migración 0026): los del tablero llevan la marca "Pedido web" y los que
   // esperan revisión se muestran arriba. Sin la migración, simplemente no hay ninguno.
-  const origenRes = ids.length ? await supabase.from('pedidos').select('id,origen').in('id', ids).eq('origen', 'cliente') : { data: [], error: null };
-  const deClientes = new Set(origenRes.error ? [] : ((origenRes.data ?? []) as { id: string }[]).map((r) => r.id));
+  const origenRes = ids.length ? await supabase.from('pedidos').select('id,origen,autor').in('id', ids).eq('origen', 'cliente') : { data: [], error: null };
+  const deClientes = new Map(origenRes.error ? [] : ((origenRes.data ?? []) as { id: string; autor: string | null }[]).map((r) => [r.id, r.autor ?? 'el cliente']));
   const porConfirmar = await leerPorConfirmar(supabase);
   const [avanceRes, vinculosRes, clientesRes, obrasRes, materialesRes] = await Promise.all([
     pedirAvance(),
@@ -127,7 +127,7 @@ export default async function Pedidos() {
       id: f.id, numero: f.numero, clienteId: f.cliente_id, cliente: f.clientes?.razon_social ?? '—', obraId: f.obra_id, obra: f.obras?.nombre ?? null,
       prioridad: f.prioridad, fechaEntrega: f.fecha_entrega, estado: f.estado, items, viajes: viajes.get(f.id) ?? 0,
       pct: total > 0 ? Math.round((hecho / total) * 100) : 0,
-      plan: planDe.get(f.id) ?? null, segmento: segmentoDe.get(f.id) ?? 'minorista', web: deClientes.has(f.id),
+      plan: planDe.get(f.id) ?? null, segmento: segmentoDe.get(f.id) ?? 'minorista', web: deClientes.get(f.id),
     };
   }).sort((a, b) => RANGO[a.prioridad] - RANGO[b.prioridad] || (a.fechaEntrega ?? '9999').localeCompare(b.fechaEntrega ?? '9999') || a.numero - b.numero);
 

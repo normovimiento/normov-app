@@ -43,7 +43,7 @@ export function PorConfirmar({ pedidos, puedeCargar, materiales }: { pedidos: Pe
                   <tr key={i.material}><td>{i.material}</td><td className="r">{num2(i.cantidad)} {UNIDAD[i.unidad] ?? i.unidad}</td></tr>
                 ))}
                 {p.otros.map((o, n) => (
-                  <tr key={`otro-`}><td>{o.descripcion} <span className="pill warn" title="El cliente lo pidió como Otro: al confirmar elegí qué material es">Otro</span></td><td className="r">{num2(o.cantidad)} m³</td></tr>
+                  <tr key={`otro-${n}`}><td>{o.descripcion} <span className="pill warn" title="El cliente lo pidió como Otro: al confirmar elegí qué material es">Otro</span></td><td className="r">{num2(o.cantidad)} m³</td></tr>
                 ))}
               </tbody>
             </table>
@@ -112,7 +112,7 @@ function Confirmar({ p, materiales, onCerrar }: { p: PedidoAConfirmar; materiale
             {p.otros.map((o, n) => (
               <div key={n} style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>
                 <span style={{ flex: '0 0 34%', fontSize: 13 }}>&quot;{o.descripcion}&quot;</span>
-                <select value={reemplazos[n].materialId} style={{ flex: 1 }} aria-label={`Material para `}
+                <select value={reemplazos[n].materialId} style={{ flex: 1 }} aria-label={`Material para ${o.descripcion}`}
                   onChange={(e) => setReemplazos(reemplazos.map((x, k) => (k === n ? { ...x, materialId: e.target.value } : x)))}>
                   <option value="">Material…</option>
                   {materiales.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}

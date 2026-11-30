@@ -7,7 +7,11 @@ import { guardarPedidoCliente, cancelarPedidoCliente } from './actions';
 export interface PedidoPortal {
   id: string; numero: number; obraId: string | null; obra: string | null; fechaEntrega: string | null;
   estado: 'a_confirmar' | 'pendiente' | 'realizado' | 'remitado' | 'completado' | 'cancelado';
-  nota: string | null; respuesta: string | null; creado: string;
+  nota: string | null; respuesta: string | null;
+  /** Cuándo se pidió y cuándo se confirmó, ya formateados (fecha y hora). */
+  creado: string; confirmado: string | null;
+  /** Quién de la empresa hizo el pedido (y si fue el usuario conectado). */
+  autor: string | null; esMio: boolean;
   items: { materialId: string; material: string; unidad: string; pedido: number; entregado: number }[];
   /** Lo pedido como "Otro" (todavía sin un material asignado; se define al confirmar). */
   otros: { descripcion: string; cantidad: number }[];
@@ -88,6 +92,10 @@ function Tarjeta({ p, pending, onEditar, onCancelar }: { p: PedidoPortal; pendin
           {p.obra ?? 'Sin obra específica'} · entrega estimada {fmtFecha(p.fechaEntrega)}
         </span>
       </div>
+      <p className="muted" style={{ fontSize: 12.5, margin: '4px 0 0' }}>
+        Pedido por <b>{p.esMio ? 'vos' : p.autor ?? 'tu empresa'}</b> el {p.creado}
+        {p.confirmado && <> · Confirmado el {p.confirmado}</>}
+      </p>
       <table style={{ width: '100%', marginTop: 10, fontSize: 14 }}>
         <thead>
           <tr><th style={{ textAlign: 'left' }}>Material</th><th className="r">Pedido</th><th className="r">Entregado</th><th className="r">Falta</th></tr>
