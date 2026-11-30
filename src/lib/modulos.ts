@@ -17,7 +17,7 @@ export const MODULOS = [
 
 export type Modulo = (typeof MODULOS)[number]['key'];
 export type Nivel = 'ninguno' | 'lectura' | 'escritura';
-export type Rol = 'sin_acceso' | 'lector' | 'operador' | 'admin';
+export type Rol = 'sin_acceso' | 'lector' | 'operador' | 'admin' | 'cliente';
 
 export const NIVELES: { key: Nivel; label: string }[] = [
   { key: 'ninguno', label: 'Sin acceso' },

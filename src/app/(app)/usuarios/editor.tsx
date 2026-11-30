@@ -7,12 +7,17 @@ export interface UsuarioVista {
   id: string; email: string; nombre: string; estado: Estado; niveles: Record<Modulo, Nivel>; esYo: boolean;
   /** Cuenta nueva que todavía no recibió permisos. */
   pendiente: boolean;
+  /** Cliente al que está atada una cuenta de cliente. */
+  clienteId: string | null;
 }
+
+export interface ClienteOpcion { id: string; nombre: string }
 
 const ESTADOS: { key: Estado; label: string }[] = [
   { key: 'sin_acceso', label: 'Sin acceso (pendiente o desactivado)' },
   { key: 'usuario', label: 'Usuario (permisos por sección)' },
   { key: 'admin', label: 'Administrador (todo, y aprueba certificados)' },
+  { key: 'cliente', label: 'Cliente (solo el portal de clientes)' },
 ];
 
 /** La caja diaria nunca entra en un atajo: se concede a mano. */
@@ -22,7 +27,8 @@ function Aviso({ msg }: { msg: { tipo: 'good' | 'bad'; texto: string } | null })
   return msg ? <span className={`pill ${msg.tipo}`}>{msg.texto}</span> : null;
 }
 
-function Tarjeta({ u }: { u: UsuarioVista }) {
+function Tarjeta({ u, clientes, portalListo }: { u: UsuarioVista; clientes: ClienteOpcion[]; portalListo: boolean }) {
+  const [clienteId, setClienteId] = useState(u.clienteId ?? '');
   const [nombre, setNombre] = useState(u.nombre);
   const [estado, setEstado] = useState<Estado>(u.estado);
   const [niveles, setNiveles] = useState<Record<Modulo, Nivel>>(u.niveles);
@@ -33,7 +39,7 @@ function Tarjeta({ u }: { u: UsuarioVista }) {
   function guardar() {
     setMsg(null);
     start(async () => {
-      const r = await guardarUsuario({ id: u.id, nombre, estado, niveles });
+      const r = await guardarUsuario({ id: u.id, nombre, estado, niveles, clienteId: estado === 'cliente' ? clienteId : null });
       setMsg(r.error ? { tipo: 'bad', texto: r.error } : { tipo: 'good', texto: 'Guardado' });
     });
   }
@@ -55,7 +61,7 @@ function Tarjeta({ u }: { u: UsuarioVista }) {
           {u.pendiente && <span><span className="pill warn">Pendiente de aprobación</span></span>}
         </div>
         <select value={estado} onChange={(e) => setEstado(e.target.value as Estado)} aria-label="Tipo de cuenta" disabled={u.esYo}>
-          {ESTADOS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+          {ESTADOS.filter((s) => s.key !== 'cliente' || portalListo || estado === 'cliente').map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
       </div>
 
@@ -79,6 +85,18 @@ function Tarjeta({ u }: { u: UsuarioVista }) {
           </div>
         </>
       )}
+      {estado === 'cliente' && (
+        <div style={{ marginTop: 12, display: 'grid', gap: 6, maxWidth: 520 }}>
+          <label style={{ display: 'grid', gap: 3, fontSize: 12.5, color: 'var(--muted)' }}>
+            Cliente al que corresponde la cuenta
+            <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} style={{ color: 'var(--ink)' }}>
+              <option value="">Elegí el cliente…</option>
+              {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          </label>
+          <p className="note" style={{ margin: 0 }}>Solo entra al portal: hace pedidos (que llegan a Pedidos como &quot;A confirmar&quot;) y ve sus pedidos y lo entregado. No ve nada del sistema interno ni de otros clientes.</p>
+        </div>
+      )}
       {estado === 'admin' && <p className="note" style={{ marginTop: 12 }}>Los administradores acceden a todas las secciones, aprueban certificados y gestionan usuarios.</p>}
       {estado === 'sin_acceso' && u.pendiente && (
         <div className="row" style={{ marginTop: 12 }}>
@@ -86,6 +104,7 @@ function Tarjeta({ u }: { u: UsuarioVista }) {
           <button type="button" className="btn sm" onClick={() => { setEstado('usuario'); setNiveles(todos('lectura')); }}>Usuario que solo ve</button>
           <button type="button" className="btn sm" onClick={() => { setEstado('usuario'); setNiveles(todos('escritura')); }}>Usuario que ve y carga</button>
           <button type="button" className="btn sm" onClick={() => setEstado('admin')}>Administrador</button>
+          {portalListo && <button type="button" className="btn sm" onClick={() => setEstado('cliente')}>Cliente</button>}
           <span className="muted" style={{ fontSize: 12.5 }}>Después ajustá las secciones y tocá Guardar.</span>
         </div>
       )}
@@ -142,7 +161,7 @@ export function NuevoUsuario() {
   );
 }
 
-export function ListaUsuarios({ usuarios }: { usuarios: UsuarioVista[] }) {
+export function ListaUsuarios({ usuarios, clientes, portalListo }: { usuarios: UsuarioVista[]; clientes: ClienteOpcion[]; portalListo: boolean }) {
   const pendientes = usuarios.filter((u) => u.pendiente);
   const resto = usuarios.filter((u) => !u.pendiente);
   return (
@@ -151,11 +170,11 @@ export function ListaUsuarios({ usuarios }: { usuarios: UsuarioVista[] }) {
         <>
           <h2>Pendientes de aprobación ({pendientes.length})</h2>
           <p className="note" style={{ marginBottom: 10 }}>Crearon su cuenta y esperan permisos. Hasta que los guardes no pueden ver nada.</p>
-          {pendientes.map((u) => <Tarjeta key={u.id} u={u} />)}
+          {pendientes.map((u) => <Tarjeta key={u.id} u={u} clientes={clientes} portalListo={portalListo} />)}
           <h2>Usuarios</h2>
         </>
       )}
-      {resto.map((u) => <Tarjeta key={u.id} u={u} />)}
+      {resto.map((u) => <Tarjeta key={u.id} u={u} clientes={clientes} portalListo={portalListo} />)}
     </>
   );
 }

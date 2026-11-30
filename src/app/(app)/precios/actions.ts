@@ -71,3 +71,15 @@ export async function eliminarCosto(id: string): Promise<Resultado> {
   const { error } = await supabase.from('lista_costos').delete().eq('id', id);
   return error ? falla(error, 'lista_costos', '0018_segmentos_costos.sql') : listo();
 }
+
+// ───────────── materiales que se ofrecen en el portal de clientes ─────────────
+export async function cambiarEnPortal(id: string, enPortal: boolean): Promise<Resultado> {
+  if (!(await permitido())) return { error: SIN_PERMISO };
+  if (!UUID.test(id)) return { error: 'Material inválido.' };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('materiales').update({ en_portal: enPortal }).eq('id', id).select('id');
+  if (error) return { error: /en_portal/.test(error.message) ? 'Falta correr la migración 0027_portal_materiales.sql en Supabase.' : error.message };
+  if (!data?.length) return { error: 'No se encontró el material.' };
+  revalidatePath('/portal');
+  return listo();
+}

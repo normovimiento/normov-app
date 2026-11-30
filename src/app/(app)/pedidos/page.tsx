@@ -3,8 +3,34 @@ import { getAcceso } from '@/lib/permisos';
 import { hoyAR } from '@/lib/periodo';
 import { SinAcceso } from '@/components/sin-acceso';
 import { Tablero, type PedidoCard, type Catalogos } from './tablero';
+import { PorConfirmar, type PedidoAConfirmar } from './por-confirmar';
 
 export const dynamic = 'force-dynamic';
+
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+/** Pedidos que hicieron los clientes desde el portal y todavía nadie revisó. Antes de la migración 0026 la base no
+ *  conoce el estado "a_confirmar": la consulta falla y no se muestra nada. */
+async function leerPorConfirmar(supabase: Supa): Promise<PedidoAConfirmar[]> {
+  const pedir = (extra: string) => supabase.from('pedidos')
+    .select(`id,numero,fecha_entrega,nota,autor,creado,clientes(razon_social),obras(nombre),pedido_items(cantidad,materiales(nombre,unidad))`)
+    .eq('estado', 'a_confirmar').order('creado').limit(200);
+  let { data, error } = await pedir(',materiales_otros');
+  if (error) ({ data, error } = await pedir('')); // antes de la migración 0027 no existe materiales_otros
+  if (error) return [];
+  type Fila = {
+    id: string; numero: number; fecha_entrega: string | null; nota: string | null; autor: string | null; creado: string;
+    clientes: { razon_social: string } | null; obras: { nombre: string } | null;
+    pedido_items: { cantidad: number; materiales: { nombre: string; unidad: string } | null }[];
+    materiales_otros?: { descripcion: string; cantidad: number }[];
+  };
+  return ((data ?? []) as unknown as Fila[]).map((f) => ({
+    id: f.id, numero: f.numero, cliente: f.clientes?.razon_social ?? '—', obra: f.obras?.nombre ?? null, fechaEntrega: f.fecha_entrega,
+    nota: f.nota, autor: f.autor, creado: f.creado, otros: f.materiales_otros ?? [],
+    items: f.pedido_items.map((i) => ({ material: i.materiales?.nombre ?? '—', unidad: i.materiales?.unidad ?? 'm3', cantidad: Number(i.cantidad) }))
+      .sort((a, b) => a.material.localeCompare(b.material)),
+  }));
+}
 
 const RANGO = { urgente: 0, alta: 1, normal: 2, baja: 3 } as const;
 
@@ -66,6 +92,11 @@ export default async function Pedidos() {
   const segmentoDe = new Map<string, 'minorista' | 'mayorista'>(
     segRes.error ? [] : ((segRes.data ?? []) as { id: string; segmento: 'minorista' | 'mayorista' }[]).map((r) => [r.id, r.segmento]),
   );
+  // Pedidos hechos desde el portal de clientes (migración 0026): los del tablero llevan la marca "Pedido web" y los que
+  // esperan revisión se muestran arriba. Sin la migración, simplemente no hay ninguno.
+  const origenRes = ids.length ? await supabase.from('pedidos').select('id,origen').in('id', ids).eq('origen', 'cliente') : { data: [], error: null };
+  const deClientes = new Set(origenRes.error ? [] : ((origenRes.data ?? []) as { id: string }[]).map((r) => r.id));
+  const porConfirmar = await leerPorConfirmar(supabase);
   const [avanceRes, vinculosRes, clientesRes, obrasRes, materialesRes] = await Promise.all([
     pedirAvance(),
     ids.length ? supabase.from('pedido_remitos').select('pedido_id').in('pedido_id', ids) : Promise.resolve({ data: [], error: null }),
@@ -96,7 +127,7 @@ export default async function Pedidos() {
       id: f.id, numero: f.numero, clienteId: f.cliente_id, cliente: f.clientes?.razon_social ?? '—', obraId: f.obra_id, obra: f.obras?.nombre ?? null,
       prioridad: f.prioridad, fechaEntrega: f.fecha_entrega, estado: f.estado, items, viajes: viajes.get(f.id) ?? 0,
       pct: total > 0 ? Math.round((hecho / total) * 100) : 0,
-      plan: planDe.get(f.id) ?? null, segmento: segmentoDe.get(f.id) ?? 'minorista',
+      plan: planDe.get(f.id) ?? null, segmento: segmentoDe.get(f.id) ?? 'minorista', web: deClientes.has(f.id),
     };
   }).sort((a, b) => RANGO[a.prioridad] - RANGO[b.prioridad] || (a.fechaEntrega ?? '9999').localeCompare(b.fechaEntrega ?? '9999') || a.numero - b.numero);
 
@@ -110,6 +141,7 @@ export default async function Pedidos() {
     <>
       <h1>Pedidos</h1>
       <p className="lede">Lo que hay que entregar. Vinculá los viajes ya cargados para ver cuánto se entregó y cuánto falta.</p>
+      <PorConfirmar pedidos={porConfirmar} puedeCargar={acceso.puedeEscribir('pedidos')} materiales={cat.materiales} />
       <Tablero pedidos={pedidos} cat={cat} hoy={hoy} planListo={!planRes.error} puedeCargar={acceso.puedeEscribir('pedidos')} puedeVincular={acceso.puedeEscribir('pedidos') && acceso.puedeVer('viajes')} puedeCargarViaje={acceso.puedeEscribir('viajes')} entregadoListo={avanceRes.listo} />
     </>
   );

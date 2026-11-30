@@ -9,7 +9,7 @@ export function CuentaPendiente({ email, nombre }: { email: string; nombre: stri
           todavía no tiene permisos.
         </p>
         <p>
-          Un administrador tiene que habilitarte las secciones que vas a usar (solo ver, o ver y cargar). Avisale que ya
+          Un administrador tiene que habilitarte las secciones que vas a usar. Avisale que ya
           creaste la cuenta: la va a encontrar en <strong>Usuarios → Pendientes de aprobación</strong>.
         </p>
         <p className="note">Cuando te habiliten, tocá &quot;Volver a revisar&quot; o entrá de nuevo.</p>

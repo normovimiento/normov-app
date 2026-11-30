@@ -170,3 +170,45 @@ export async function desvincularViaje(pedidoId: string, remitoId: string): Prom
   revalidatePath('/pedidos');
   return { error: null };
 }
+
+// ───────────── pedidos hechos por clientes desde el portal ─────────────
+const SEGMENTOS = ['minorista', 'mayorista'] as const;
+
+/** Acepta un pedido "a confirmar": pasa a Pendientes (tablero y Planeación) con la fecha, prioridad y tipo elegidos.
+ *  La respuesta (opcional) la ve el cliente en el portal. */
+export async function confirmarPedido(input: { id: string; fechaEntrega: string | null; prioridad: Prioridad; segmento: 'minorista' | 'mayorista'; respuesta: string; reemplazos?: { materialId: string; cantidad: number }[] }): Promise<Resultado> {
+  const a = await autor();
+  if (!a) return { error: SIN_PERMISO };
+  if (!UUID.test(input.id)) return { error: 'Pedido inválido.' };
+  if (!PRIORIDADES.includes(input.prioridad)) return { error: 'Prioridad inválida.' };
+  if (!SEGMENTOS.includes(input.segmento)) return { error: 'Tipo de pedido inválido.' };
+  if (input.fechaEntrega && !/^\d{4}-\d{2}-\d{2}$/.test(input.fechaEntrega)) return { error: 'Fecha inválida.' };
+  if (input.respuesta.length > 1000) return { error: 'La respuesta es demasiado larga.' };
+  const reemplazos = input.reemplazos ?? [];
+  if (reemplazos.some((r) => !UUID.test(r.materialId) || !(r.cantidad > 0))) return { error: 'Elegí qué material corresponde a cada "Otro" y su cantidad.' };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('confirmar_pedido', {
+    p_id: input.id, p_fecha: input.fechaEntrega || null, p_prioridad: input.prioridad, p_segmento: input.segmento,
+    p_respuesta: input.respuesta.trim() || null, p_autor: a.nombre || a.email,
+    // Solo se manda si hay "Otro": así confirmar sigue andando antes de la migración 0027
+    ...(reemplazos.length ? { p_reemplazos: reemplazos.map((r) => ({ material_id: r.materialId, cantidad: r.cantidad })) } : {}),
+  });
+  if (error) return { error: error.message };
+  revalidatePath('/pedidos');
+  revalidatePath('/planeacion');
+  return { error: null };
+}
+
+/** Rechaza un pedido "a confirmar". El motivo es obligatorio: el cliente lo ve en el portal. */
+export async function rechazarPedido(id: string, motivo: string): Promise<Resultado> {
+  const a = await autor();
+  if (!a) return { error: SIN_PERMISO };
+  if (!UUID.test(id)) return { error: 'Pedido inválido.' };
+  if (!motivo.trim()) return { error: 'Escribí el motivo: el cliente lo va a ver.' };
+  if (motivo.length > 1000) return { error: 'El motivo es demasiado largo.' };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('rechazar_pedido', { p_id: id, p_respuesta: motivo.trim(), p_autor: a.nombre || a.email });
+  if (error) return { error: error.message };
+  revalidatePath('/pedidos');
+  return { error: null };
+}

@@ -3,6 +3,7 @@ import { getAcceso } from '@/lib/permisos';
 import { hoyAR } from '@/lib/periodo';
 import { SinAcceso } from '@/components/sin-acceso';
 import { Precios, type FilaVenta, type FilaCosto } from './precios';
+import { MaterialesPortal } from './materiales-portal';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,8 @@ export default async function PaginaPrecios() {
     viaje6: f.precio_viaje6 == null ? null : Number(f.precio_viaje6), m3: Number(f.precio_m3),
   }));
   const costo: FilaCosto[] = (costoRes.data ?? []).map((f) => ({ id: f.id as string, cantera: f.cantera as string, material: f.material as string, desde: f.desde as string, m3: Number(f.costo_m3) }));
+  // Visibles en el portal de clientes (migración 0027; sin ella no se muestra la lista)
+  const portalRes = await supabase.from('materiales').select('id,nombre,en_portal').order('nombre').limit(500);
   // Canteras que ya aparecen en viajes (para ofrecerlas al cargar un costo)
   const canterasViajes = await supabase.from('remitos').select('cantera').not('cantera', 'is', null).order('fecha', { ascending: false }).limit(3000);
   const canteras = [...new Set([...costo.map((c) => c.cantera), ...((canterasViajes.data ?? []) as { cantera: string }[]).map((r) => r.cantera.trim().toUpperCase()).filter((c) => c && c !== '—')])].sort();
@@ -37,6 +40,10 @@ export default async function PaginaPrecios() {
       {costoRes.error && <div className="banner">Para cargar costos por cantera falta correr <b>0018_segmentos_costos.sql</b> en Supabase.</div>}
       <Precios venta={venta} costo={costo} costoListo={!costoRes.error} clientes={(clientesRes.data ?? []).map((c) => c.razon_social as string)}
         materiales={(materialesRes.data ?? []).map((m) => m.nombre as string)} canteras={canteras} puedeEditar={acceso.puedeEscribir('viajes')} hoy={hoyAR()} />
+      {!portalRes.error && (
+        <MaterialesPortal puedeEditar={acceso.puedeEscribir('viajes')}
+          materiales={(portalRes.data ?? []).map((m) => ({ id: m.id as string, nombre: m.nombre as string, enPortal: m.en_portal === true }))} />
+      )}
     </>
   );
 }

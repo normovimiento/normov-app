@@ -4,11 +4,11 @@ import { createClient } from '@/lib/supabase/server';
 import { crearClienteAdmin } from '@/lib/supabase/admin';
 import { getAcceso, MODULOS, type Modulo, type Nivel } from '@/lib/permisos';
 
-export type Estado = 'sin_acceso' | 'usuario' | 'admin';
+export type Estado = 'sin_acceso' | 'usuario' | 'admin' | 'cliente';
 export type Preset = 'lectura' | 'completo' | 'ninguno';
 export type Resultado = { error: string | null };
 
-const ROL_DE: Record<Estado, 'sin_acceso' | 'operador' | 'admin'> = { sin_acceso: 'sin_acceso', usuario: 'operador', admin: 'admin' };
+const ROL_DE: Record<Estado, 'sin_acceso' | 'operador' | 'admin' | 'cliente'> = { sin_acceso: 'sin_acceso', usuario: 'operador', admin: 'admin', cliente: 'cliente' };
 const NIVELES_OK: Nivel[] = ['ninguno', 'lectura', 'escritura'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -42,15 +42,23 @@ function nivelesDePreset(p: Preset): Record<Modulo, Nivel> {
   return Object.fromEntries(MODULOS.map((m) => [m.key, m.key === 'caja' ? 'ninguno' : n])) as Record<Modulo, Nivel>;
 }
 
-export async function guardarUsuario(input: { id: string; nombre: string; estado: Estado; niveles: Record<Modulo, Nivel> }): Promise<Resultado> {
+export async function guardarUsuario(input: { id: string; nombre: string; estado: Estado; niveles: Record<Modulo, Nivel>; clienteId?: string | null }): Promise<Resultado> {
   try {
     const admin = await exigirAdmin();
     if (!UUID.test(input.id)) return { error: 'Usuario inválido.' };
     if (!(input.estado in ROL_DE)) return { error: 'Estado inválido.' };
     if (input.id === admin.userId && input.estado !== 'admin') return { error: 'No podés sacarte a vos mismo el rol de administrador.' };
+    const esCliente = input.estado === 'cliente';
+    if (esCliente && !(input.clienteId && UUID.test(input.clienteId))) return { error: 'Elegí a qué cliente corresponde la cuenta.' };
 
     const supabase = await createClient();
-    const { data, error } = await supabase.from('profiles').update({ rol: ROL_DE[input.estado], nombre: input.nombre.trim() || null }).eq('id', input.id).select('id');
+    const cambios = { rol: ROL_DE[input.estado], nombre: input.nombre.trim() || null, cliente_id: esCliente ? input.clienteId : null };
+    let { data, error } = await supabase.from('profiles').update(cambios).eq('id', input.id).select('id');
+    // Antes de las migraciones 0025/0026 no existen el rol "cliente" ni profiles.cliente_id
+    if (error && /cliente_id|rol_usuario/.test(error.message)) {
+      if (esCliente) return { error: 'Para crear cuentas de clientes falta correr en Supabase las migraciones 0025_portal_clientes_enums.sql y 0026_portal_clientes.sql.' };
+      ({ data, error } = await supabase.from('profiles').update({ rol: cambios.rol, nombre: cambios.nombre }).eq('id', input.id).select('id'));
+    }
     if (error) return { error: error.message };
     if (!data?.length) return { error: 'No se encontró el usuario.' };
 

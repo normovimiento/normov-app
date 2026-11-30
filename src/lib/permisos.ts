@@ -11,6 +11,10 @@ export interface Acceso {
   nombre: string;
   rol: Rol;
   esAdmin: boolean;
+  /** Cuenta de un cliente: no entra al sistema interno, solo al portal (/portal). */
+  esCliente: boolean;
+  /** Cliente al que está atada la cuenta (solo si esCliente). */
+  clienteId: string | null;
   nivel: Record<Modulo, Nivel>;
   /** false si todavía no se corrió la migración 0005: se usa el esquema viejo (lector / operador). */
   permisosListos: boolean;
@@ -24,6 +28,14 @@ export interface Acceso {
 
 const todos = (n: Nivel): Record<Modulo, Nivel> => Object.fromEntries(MODULOS.map((m) => [m.key, n])) as Record<Modulo, Nivel>;
 
+/** Perfil con el cliente asignado. Antes de la migración 0026 no existe profiles.cliente_id: se lee sin él. */
+async function leerPerfil(supabase: Awaited<ReturnType<typeof createClient>>, id: string) {
+  const r = await supabase.from('profiles').select('nombre, rol, cliente_id').eq('id', id).maybeSingle();
+  if (!r.error) return { data: r.data as { nombre: string | null; rol: string; cliente_id: string | null } | null };
+  const viejo = await supabase.from('profiles').select('nombre, rol').eq('id', id).maybeSingle();
+  return { data: viejo.data ? { ...(viejo.data as { nombre: string | null; rol: string }), cliente_id: null } : null };
+}
+
 /** Quién es el usuario y qué puede hacer. Una sola consulta por pedido, aunque la pidan el layout y la página. */
 export const getAcceso = cache(async (): Promise<Acceso | null> => {
   const supabase = await createClient();
@@ -31,15 +43,16 @@ export const getAcceso = cache(async (): Promise<Acceso | null> => {
   if (!user) return null;
 
   const [perfilRes, permisosRes] = await Promise.all([
-    supabase.from('profiles').select('nombre, rol').eq('id', user.id).maybeSingle(),
+    leerPerfil(supabase, user.id),
     supabase.from('permisos').select('modulo, nivel').eq('user_id', user.id),
   ]);
   const rol = (perfilRes.data?.rol ?? 'sin_acceso') as Rol;
+  const esCliente = rol === 'cliente';
   const permisosListos = !permisosRes.error;
 
   let nivel: Record<Modulo, Nivel>;
   if (rol === 'admin') nivel = todos('escritura');
-  else if (rol === 'sin_acceso') nivel = todos('ninguno');
+  else if (rol === 'sin_acceso' || esCliente) nivel = todos('ninguno');
   else if (!permisosListos) nivel = todos(rol === 'operador' ? 'escritura' : 'lectura'); // esquema viejo
   else {
     nivel = todos('ninguno');
@@ -54,6 +67,8 @@ export const getAcceso = cache(async (): Promise<Acceso | null> => {
     nombre: perfilRes.data?.nombre ?? user.email ?? '',
     rol,
     esAdmin: rol === 'admin',
+    esCliente,
+    clienteId: esCliente ? perfilRes.data?.cliente_id ?? null : null,
     nivel,
     permisosListos,
     activo: rol === 'admin' || MODULOS.some((m) => ver(m.key)),
@@ -81,5 +96,6 @@ export function rutasVisibles(a: Acceso): string[] {
 /** Texto corto para mostrar el tipo de cuenta en el encabezado. */
 export function etiquetaRol(a: Acceso): string {
   if (a.esAdmin) return 'Administrador';
+  if (a.esCliente) return 'Cliente';
   return a.activo ? 'Usuario' : 'Sin acceso';
 }
