@@ -243,7 +243,7 @@ export async function anularCarga(tipo: string, id: string): Promise<Resultado> 
 
 /** Link temporal (2 minutos) para ver un adjunto. Solo funciona si el usuario puede ver esa sección. */
 export async function urlAdjunto(path: string): Promise<{ url: string | null; error: string | null }> {
-  if (!/^(viajes|combustible|proveedores|cheques)\/[\w./-]+$/.test(path) || path.includes('..')) return { url: null, error: 'Adjunto inválido.' };
+  if (!/^(viajes|combustible|proveedores|cheques|presupuestos)\/[\w./-]+$/.test(path) || path.includes('..')) return { url: null, error: 'Adjunto inválido.' };
   const a = await getAcceso();
   if (!a) return { url: null, error: 'Sin sesión.' };
   const supabase = await createClient();

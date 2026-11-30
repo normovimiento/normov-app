@@ -3,7 +3,7 @@
    El permiso lo controla la base: solo se puede subir a la carpeta de una sección en la que se puede cargar. */
 import { createClient } from '@/lib/supabase/browser';
 
-export type CarpetaAdjunto = 'viajes' | 'combustible' | 'proveedores' | 'cheques';
+export type CarpetaAdjunto = 'viajes' | 'combustible' | 'proveedores' | 'cheques' | 'presupuestos';
 const MAX_ORIGINAL = 15 * 1024 * 1024;
 const MAX_PDF = 5 * 1024 * 1024;
 

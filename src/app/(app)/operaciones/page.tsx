@@ -14,6 +14,7 @@ import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
 import { VerAdjunto } from '@/components/ver-adjunto';
 import { TablaFiltrable } from '@/components/tabla-filtrable';
+import { BotonEditarViaje, EditorViajes } from './editar-viaje';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,6 +103,8 @@ export default async function Operaciones({ searchParams }: { searchParams: Prom
   const porCantera = agrupar(paraAgg, (r) => r.cantera ?? '(sin dato)');
 
   const esTipas = (sp.cantera ?? '') === 'TIPAS';
+  const puedeEditar = acceso.puedeEscribir('viajes');
+  const r2 = (x: number) => Math.round(x * 100) / 100;
 
   return (
     <>
@@ -171,7 +174,8 @@ export default async function Operaciones({ searchParams }: { searchParams: Prom
 
       <div className="panel" id="viajes">
         <h3 style={{ marginBottom: 4 }}>Lista de viajes</h3>
-        <p className="note">Tocá el título de una columna para filtrarla u ordenarla, como en la planilla. Estos filtros actúan sobre la lista y su fila de totales; los de arriba, sobre toda la pantalla.</p>
+        <p className="note">Tocá el título de una columna para filtrarla u ordenarla, como en la planilla. Estos filtros actúan sobre la lista y su fila de totales; los de arriba, sobre toda la pantalla.{puedeEditar && ' Con «Editar» se puede corregir cualquier dato de un viaje (menos el ID) o borrarlo: el cambio se copia a la planilla.'}</p>
+        {puedeEditar && <EditorViajes />}
         <TablaFiltrable
           nombre="viajes" vacio="Sin viajes en el período."
           columnas={[
@@ -181,6 +185,7 @@ export default async function Operaciones({ searchParams }: { searchParams: Prom
             { key: 'cantidad', titulo: 'Cant.', tipo: 'numero', sumar: true }, { key: 'unidad', titulo: 'Unidad' },
             { key: 'precio', titulo: 'Precio', tipo: 'plata' }, { key: 'total', titulo: 'Total', tipo: 'plata', sumar: true },
             { key: 'foto', titulo: '', fija: true },
+            ...(puedeEditar ? [{ key: 'editar', titulo: '', fija: true }] : []),
           ]}
           filas={filtrados.map((r) => ({
             id: r.id,
@@ -192,6 +197,17 @@ export default async function Operaciones({ searchParams }: { searchParams: Prom
             celdas: {
               ...(esRepetido(r) ? { remito: <span style={{ whiteSpace: 'nowrap' }}>{remito(r.numero)} <span className="pill warn" title="Hay otro viaje con este mismo número de remito y la misma fecha. Puede ser correcto (un remito para dos viajes) o una carga repetida.">repetido</span></span> } : {}),
               ...(r.foto_path ? { foto: <VerAdjunto path={r.foto_path} etiqueta="Foto" /> } : {}),
+              ...(puedeEditar && r.id_viaje ? {
+                editar: <BotonEditarViaje viaje={{
+                  id: r.id, idViaje: r.id_viaje,
+                  valores: {
+                    fecha: r.fecha, remito: r.numero.startsWith('SR-') ? '' : r.numero, razon: r.clientes?.razon_social ?? '', cliente: r.obras?.nombre ?? '',
+                    material: r.materiales?.nombre ?? '', cantidad: String(r.cantidad), precio: String(r.precio), cantera: r.cantera ?? '',
+                    camion: r.camion ?? '', chofer: r.chofer ?? '', costoUnit: r.costo > 0 && r.cantidad > 0 ? String(r2(r.costo / r.cantidad)) : '',
+                    iva: r.total > r.neto + 0.01 ? '1' : '',
+                  },
+                }} />,
+              } : {}),
             },
           }))}
         />

@@ -10,3 +10,14 @@ export const EMPRESA = {
   telefono: '',
   zona: '',
 };
+
+/** Datos fiscales y de contacto para los documentos que se mandan a clientes (PDF de presupuestos).
+ *  Van aparte de EMPRESA para no publicarlos en la página /home sin querer. */
+export const DATOS_FISCALES = {
+  razonSocial: 'Nor Movimiento SAS',
+  cuit: '30-71845370-0',
+  condicionIva: 'IVA Responsable Inscripto',
+  direccion: 'Av. Presidente Perón 2500 3C, Yerba Buena, Tucumán',
+  telefono: '+54 9 381 577-7302',
+  email: 'normovimientos@gmail.com',
+};

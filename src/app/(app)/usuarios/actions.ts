@@ -31,8 +31,8 @@ function filasPermisos(userId: string, niveles: Partial<Record<Modulo, Nivel>>) 
 async function guardarPermisos(supabase: Awaited<ReturnType<typeof createClient>> | ReturnType<typeof crearClienteAdmin>, filas: ReturnType<typeof filasPermisos>) {
   const r = await supabase.from('permisos').upsert(filas, { onConflict: 'user_id,modulo' });
   if (r.error && /modulo_app/.test(r.error.message)) {
-    // tampoco se conoce "caja" (migración 0015) si falta
-    return supabase.from('permisos').upsert(filas.filter((f) => f.modulo !== 'pedidos' && f.modulo !== 'caja'), { onConflict: 'user_id,modulo' });
+    // tampoco se conocen "caja" (migración 0015) ni "presupuestos" (0021) si faltan
+    return supabase.from('permisos').upsert(filas.filter((f) => f.modulo !== 'pedidos' && f.modulo !== 'caja' && f.modulo !== 'presupuestos'), { onConflict: 'user_id,modulo' });
   }
   return r;
 }

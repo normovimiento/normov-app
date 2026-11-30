@@ -2,7 +2,7 @@
    Nunca hace fallar una carga: si la tabla todavía no existe, la carga queda en la app y listo. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export type TipoCola = 'viaje' | 'combustible' | 'proveedor' | 'cheque' | 'certEstado' | 'cliente';
+export type TipoCola = 'viaje' | 'viajeEditar' | 'viajeBorrar' |'combustible' | 'proveedor' | 'cheque' | 'certEstado' | 'cliente';
 
 /** Deja una carga en la cola para que el Apps Script la copie a la planilla. Devuelve un aviso si no se pudo. */
 export async function encolar(db: Pick<SupabaseClient, 'from'>, tipo: TipoCola, datos: Record<string, unknown>): Promise<string | null> {

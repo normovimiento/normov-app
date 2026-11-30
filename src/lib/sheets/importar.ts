@@ -95,9 +95,21 @@ async function hayIdViaje(db: SupabaseClient): Promise<boolean> {
   return !r.error || !/id_viaje|schema cache|does not exist/i.test(r.error.message);
 }
 
+/** IDs de viaje editados o borrados desde la app que la planilla todavía no aplicó (o aplicó hace muy poco: un sync que leyó
+ *  la planilla antes del cambio puede llegar después). Esas filas no se importan, así no se pisa ni se revive lo cambiado. */
+async function viajesCambiadosEnLaApp(db: SupabaseClient): Promise<Set<string>> {
+  const hace = new Date(Date.now() - 5 * 60_000).toISOString();
+  const r = await db.from('sheet_cola').select('datos').in('tipo', ['viajeEditar', 'viajeBorrar'])
+    .or(`enviado.is.null,enviado.gt.${hace}`).lt('intentos', 5).limit(5000);
+  if (r.error) return new Set(); // sin la tabla (o sin permiso, en la importación de Excel): se importa todo, como antes
+  return new Set((r.data ?? []).map((q) => String((q.datos as { idViaje?: unknown })?.idViaje ?? '').toUpperCase()).filter(Boolean));
+}
+
 export async function importarRemitos(libro: Libro, db: SupabaseClient): Promise<ResultadoImport> {
-  const rows = parsePrincipal(libro);
+  let rows = parsePrincipal(libro);
   if (!(await hayIdViaje(db))) return importarRemitosSinId(rows, db);
+  const cambiados = await viajesCambiadosEnLaApp(db);
+  if (cambiados.size) rows = rows.filter((r) => !r.idViaje || !cambiados.has(r.idViaje));
 
   // Cada viaje se identifica por su ID (columna ID VIAJE): el número de remito y la fecha pueden repetirse.
   // Los viajes sin número de remito se guardan igual y se muestran como "(sin número)": su número interno es SR-<ID>.

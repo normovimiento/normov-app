@@ -11,6 +11,7 @@ const ICO: Record<string, string> = {
   plan: '<rect x="1.8" y="3" width="12.4" height="11" rx="1.4"/><path d="M1.8 6.5h12.4M5 1.5v3M11 1.5v3M4.8 9.5h2M8.8 9.5h2.4M4.8 12h2"/>',
   fuel: '<path d="M2.5 14V3a1 1 0 0 1 1-1H7a1 1 0 0 1 1 1v11M1.5 14h8M3 6h4"/><path d="M10 6.5h1.8a1 1 0 0 1 1 1V11a1 1 0 0 0 2 0V7L13 5"/>',
   cert: '<path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3M5.5 8h5M5.5 10.5h3.5"/>',
+  presu: '<path d="M3.5 1.5h9v13h-9z"/><path d="M5.5 4.5h5M5.5 7h5M5.5 9.5h2.5"/><circle cx="10.5" cy="11.5" r="1.4"/>',
   cli: '<circle cx="8" cy="5" r="2.6"/><path d="M2.8 14c0-2.7 2.3-4.4 5.2-4.4s5.2 1.7 5.2 4.4"/>',
   prov: '<path d="M2 5.5 8 2.5l6 3v5l-6 3-6-3z"/><path d="M2 5.5 8 8.5l6-3M8 8.5v6"/>',
   caja: '<rect x="1.5" y="4" width="13" height="8.5" rx="1.2"/><circle cx="8" cy="8.2" r="2"/><path d="M4 4V2.8h8V4"/>',
@@ -74,6 +75,7 @@ export function ShellClient({ pendientesCert, pendientesPedidos = 0, visibles, c
       { href: '/certificados', label: 'Certificados', icon: 'cert', badge: pendientesCert || undefined },
     ] },
     { titulo: 'Cuentas', items: [
+      { href: '/presupuestos', label: 'Presupuestos', icon: 'presu' },
       { href: '/clientes', label: 'Clientes', icon: 'cli' },
       { href: '/proveedores', label: 'Proveedores', icon: 'prov' },
     ] },
