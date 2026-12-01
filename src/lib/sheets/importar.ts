@@ -125,7 +125,7 @@ export async function importarRemitos(libro: Libro, db: SupabaseClient): Promise
   const unicas = [...porIdViaje.values(), ...sinId];
 
   const existentes = await fetchAll<Existente>((from, to) =>
-    db.from('remitos').select('id,id_viaje,numero,fecha').order('fecha').order('numero').order('id').range(from, to),
+    db.from('remitos').select('id,id_viaje,numero,fecha,origen').order('fecha').order('numero').order('id').range(from, to),
   );
   const plan = planificarRemitos(unicas, existentes);
 
@@ -139,7 +139,9 @@ export async function importarRemitos(libro: Libro, db: SupabaseClient): Promise
   await upsertar(db, 'remitos', act.filter((a) => a.fila.idViaje).map((a) => ({ id: a.dbId, id_viaje: a.fila.idViaje, ...base(a.fila) })), 'id');
   await upsertar(db, 'remitos', act.filter((a) => !a.fila.idViaje).map((a) => ({ id: a.dbId, ...base(a.fila) })), 'id');
   await upsertar(db, 'remitos', plan.insertar.filter((f) => f.idViaje).map((f) => ({ id_viaje: f.idViaje, ...base(f) })), 'id_viaje');
-  await upsertar(db, 'remitos', plan.insertar.filter((f) => !f.idViaje).map((f) => base(f)), 'id');
+  // id_viaje: null explícito: si no, la base le pone uno de la app (A…) por defecto, y cuando la planilla le asigna
+  // su ID (V…) el próximo sync no la reconoce y la duplica. Sin ID queda "libre" y se adopta por número y fecha.
+  await upsertar(db, 'remitos', plan.insertar.filter((f) => !f.idViaje).map((f) => ({ id_viaje: null, ...base(f) })), 'id');
 
   const sinNumero = unicas.filter((f) => !f.numero).length;
   const claves = new Map<string, number>();

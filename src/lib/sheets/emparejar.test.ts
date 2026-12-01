@@ -85,3 +85,16 @@ test('un viaje nuevo con número y fecha iguales a uno que ya tiene ID es un via
   const plan = planificarRemitos([fila('V1', '10', '2026-01-01'), fila('V2', '10', '2026-01-01')], antes);
   assert.deepEqual(plan.insertar.map((f) => f.idViaje), ['V2']);
 });
+
+test('fila de la planilla que llegó sin ID y la base le puso uno A… por defecto: cuando aparece su V… se adopta, no se duplica', () => {
+  const antes: Existente[] = [{ id: 'a', id_viaje: 'A000075', numero: '36475', fecha: '2026-11-26', origen: 'planilla' }];
+  const plan = planificarRemitos([fila('V007094', '36475', '2026-11-26')], antes);
+  assert.equal(plan.insertar.length, 0);
+  assert.deepEqual(plan.actualizar.map((a) => [a.dbId, a.adopta]), [['a', true]]);
+});
+
+test('un viaje cargado desde la app (A…, origen manual) no se adopta por número y fecha', () => {
+  const antes: Existente[] = [{ id: 'a', id_viaje: 'A000010', numero: '10', fecha: '2026-01-01', origen: 'manual' }];
+  const plan = planificarRemitos([fila('V5', '10', '2026-01-01')], antes);
+  assert.deepEqual(plan.insertar.map((f) => f.idViaje), ['V5']);
+});

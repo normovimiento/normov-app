@@ -17,6 +17,7 @@ const ICO: Record<string, string> = {
   caja: '<rect x="1.5" y="4" width="13" height="8.5" rx="1.2"/><circle cx="8" cy="8.2" r="2"/><path d="M4 4V2.8h8V4"/>',
   chq: '<rect x="1.5" y="3.5" width="13" height="9" rx="1.2"/><path d="M4 7h4M4 9.5h2.5M10 9.5l1.3 1.3L14 8.2"/>',
   cf: '<path d="M1.8 12.5 5.5 8l3 2.5 5-7"/><path d="M13.5 3.5h-3M13.5 3.5v3"/><path d="M1.8 14.2h12.4"/>',
+  semana: '<path d="M2 5h9.5M9 2.5 11.5 5 9 7.5"/><path d="M14 11H4.5M7 8.5 4.5 11 7 13.5"/>',
   load: '<path d="M8 12.5V4M4.5 7.5 8 4l3.5 3.5M2.5 14h11"/>',
   sistema: '<circle cx="8" cy="8" r="6.2"/><path d="M8 4.8V8l2.1 1.3"/>',
   usuarios: '<circle cx="6" cy="5.5" r="2.3"/><path d="M1.8 13.5c0-2.4 1.9-4 4.2-4s4.2 1.6 4.2 4"/><circle cx="11.8" cy="6.2" r="1.8"/><path d="M11.2 9.7c2 0 3.4 1.3 3.4 3.3"/>',
@@ -80,6 +81,7 @@ export function ShellClient({ pendientesCert, pendientesPedidos = 0, pendientesU
       { href: '/proveedores', label: 'Proveedores', icon: 'prov' },
     ] },
     { titulo: 'Finanzas', items: [
+      { href: '/cobros-pagos', label: 'Cobros y pagos', icon: 'semana' },
       { href: '/caja', label: 'Caja diaria', icon: 'caja' },
       { href: '/cheques', label: 'Cheques', icon: 'chq' },
       { href: '/rentabilidad', label: 'Rentabilidad', icon: 'cf' },

@@ -75,7 +75,7 @@ export default async function Certificados() {
       },
       celdas: {
         numero: <Link href={`/certificados/${c.id}`}><strong>{certNo(c.numero)}</strong></Link>,
-        estado: <span className={`pill ${PILL_ESTADO[est.visto]}`}>{ETIQUETA_ESTADO[est.visto]}</span>,
+        estado: <span className={`pill ${PILL_ESTADO[est.visto]}`} style={{ whiteSpace: 'nowrap' }}>{ETIQUETA_ESTADO[est.visto]}</span>,
         ...(anulado ? { total: <s className="muted">{money(c.total)}</s> } : {}),
         acciones: (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>

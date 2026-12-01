@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/lib/sheets/roundtrip.test.ts src/lib/sheets/emparejar.test.ts src/lib/precios.test.ts src/lib/costos.test.ts src/lib/rentabilidad.test.ts src/lib/tabla.test.ts src/lib/sheets/certificados.test.ts src/lib/sheets/claves.test.ts src/lib/presupuestos.test.ts src/lib/presupuesto-pdf.test.ts",
+    "test": "tsx --test src/lib/sheets/roundtrip.test.ts src/lib/sheets/emparejar.test.ts src/lib/precios.test.ts src/lib/costos.test.ts src/lib/rentabilidad.test.ts src/lib/tabla.test.ts src/lib/sheets/certificados.test.ts src/lib/sheets/claves.test.ts src/lib/presupuestos.test.ts src/lib/presupuesto-pdf.test.ts src/lib/semana.test.ts",
     "import": "tsx --env-file=.env.local scripts/import-sheets.ts"
   },
   "dependencies": {

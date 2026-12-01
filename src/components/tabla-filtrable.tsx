@@ -59,6 +59,10 @@ export function TablaFiltrable({ columnas, filas, vacio = 'No hay filas para mos
 
   const hayFiltros = Object.keys(filtros).length > 0 || buscar !== '';
   const sumas = columnas.filter((c) => c.sumar);
+  // La última columna, si es de botones (fija), queda pegada a la derecha: se ve aunque la tabla sea más ancha que la pantalla.
+  const ultima = columnas[columnas.length - 1];
+  const pegada = ultima?.fija ? ultima.key : null;
+  const clase = (c: Columna) => [esNum(c) ? 'r' : '', c.key === pegada ? 'tf-pegada' : ''].filter(Boolean).join(' ') || undefined;
 
   return (
     <div>
@@ -71,7 +75,7 @@ export function TablaFiltrable({ columnas, filas, vacio = 'No hay filas para mos
         <table>
           <thead>
             <tr>{columnas.map((c) => (
-              <th key={c.key} className={esNum(c) ? 'r' : undefined}>
+              <th key={c.key} className={clase(c)}>
                 {c.fija ? c.titulo : (
                   <button type="button" className={`tf-btn${filtros[c.key] ? ' on' : ''}`} onClick={(e) => abrir(c.key, e.currentTarget)} aria-expanded={abierto?.key === c.key} title={`Filtrar u ordenar por ${c.titulo}`}>
                     {c.titulo} <span aria-hidden="true">{orden?.key === c.key ? (orden.asc ? '↑' : '↓') : filtros[c.key] ? '●' : '▾'}</span>
@@ -84,13 +88,13 @@ export function TablaFiltrable({ columnas, filas, vacio = 'No hay filas para mos
             {visibles.slice(0, limite).map((f) => (
               <tr key={f.id}>{columnas.map((c) => {
                 const v = f.v[c.key] ?? null;
-                return <td key={c.key} className={esNum(c) ? 'r' : undefined}>{f.celdas?.[c.key] ?? (v === null || v === '' ? '—' : mostrar(v, c.tipo))}</td>;
+                return <td key={c.key} className={clase(c)}>{f.celdas?.[c.key] ?? (v === null || v === '' ? '—' : mostrar(v, c.tipo))}</td>;
               })}</tr>
             ))}
             {visibles.length === 0 && <tr><td colSpan={columnas.length} className="muted">{filas.length ? 'Ninguna fila cumple los filtros.' : vacio}</td></tr>}
             {sumas.length > 0 && visibles.length > 0 && (
               <tr className="tf-total">{columnas.map((c, i) => (
-                <td key={c.key} className={esNum(c) ? 'r' : undefined}>
+                <td key={c.key} className={clase(c)}>
                   {c.sumar ? mostrar(Math.round(visibles.reduce((a, f) => a + (Number(f.v[c.key]) || 0), 0) * 100) / 100, c.tipo) : i === 0 ? 'Total' : ''}
                 </td>
               ))}</tr>

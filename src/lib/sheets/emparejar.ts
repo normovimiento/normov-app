@@ -12,7 +12,12 @@ export interface FilaHoja {
   claveNatural: string;
   fecha: string;
 }
-export interface Existente { id: string; id_viaje: string | null; numero: string; fecha: string }
+export interface Existente { id: string; id_viaje: string | null; numero: string; fecha: string; origen?: string | null }
+
+/** Fila que vino de la planilla sin ID VIAJE y a la que la base le puso uno de la app (A…) por defecto.
+ *  Ese ID no es el de la planilla: cuando la planilla le asigna el suyo (V…), hay que adoptarla por número y fecha,
+ *  igual que a una fila sin ID, en vez de crear otra. */
+const idProvisorio = (e: Existente) => e.origen === 'planilla' && !!e.id_viaje && /^A/i.test(e.id_viaje);
 
 export interface Plan<T> {
   /** Viajes que ya estaban: se actualizan por su id interno. adopta=true si recién se les pone el ID de la planilla. */
@@ -28,7 +33,7 @@ export function planificarRemitos<T extends FilaHoja>(filas: T[], existentes: Ex
   for (const e of existentes) {
     idsDb.add(e.id);
     if (e.id_viaje) porIdViaje.set(e.id_viaje, e.id);
-    else {
+    if (!e.id_viaje || idProvisorio(e)) {
       const k = `${e.numero}|${e.fecha}`;
       (libres.get(k) ?? libres.set(k, []).get(k)!).push(e.id);
     }
