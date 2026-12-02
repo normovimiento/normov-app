@@ -76,5 +76,8 @@
 .lp-foot { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 26px var(--pad-x); font-size: 14px; color: #a8a299; background: #121211; }
 .lp-foot a { text-decoration: none; }
 .lp-foot a:hover { color: #e2bc72; }
+.lp-foot-links { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.lp-gh { display: inline-flex; align-items: center; gap: 7px; }
+.lp-gh svg { width: 18px; height: 18px; fill: currentColor; }
 html { scroll-behavior: smooth; }
 .lp-sec[id] { scroll-margin-top: 64px; }
