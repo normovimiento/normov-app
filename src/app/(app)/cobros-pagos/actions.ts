@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso } from '@/lib/permisos';
 import { encolar } from '@/lib/sheets/cola';
-import { sha, partesMov, siguienteLibre } from '@/lib/sheets/claves';
+import { hashMovLibre } from '@/lib/mov-proveedor';
 import { clean } from '@/lib/sheets/parsers';
 import { fecha as fmtFecha } from '@/lib/format';
 
@@ -15,12 +15,6 @@ const msgDb = (m: string) => (/does not exist|schema cache|Could not find/i.test
   ? 'Falta correr la migración 0029_liquidaciones_proveedor.sql en Supabase.' : m);
 const refrescar = () => { revalidatePath('/cobros-pagos'); revalidatePath('/proveedores'); revalidatePath('/cargar'); };
 
-/** Source hash igual al que calcula el sync para esa fila de Cta Cte Proveedores, así no se duplica cuando vuelve de la planilla. */
-async function hashLibre(supabase: Awaited<ReturnType<typeof createClient>>, m: Parameters<typeof partesMov>[0]) {
-  const base = sha(partesMov(m));
-  const { data } = await supabase.from('movimientos_proveedor').select('source_hash').like('source_hash', `${base}:%`);
-  return siguienteLibre(base, (data ?? []).map((r) => r.source_hash as string));
-}
 
 export interface LiquidarInput {
   proveedor: string; desde: string; hasta: string; fecha: string; remitos: string[]; factura: string; obs: string; yaEnPlanilla: boolean;
@@ -52,7 +46,7 @@ export async function liquidar(p: LiquidarInput): Promise<Res> {
   const factura = clean(p.factura), obs = clean(p.obs);
   const mov = { centro: 'Cantera', rubro: 'Compras de Material', subrubro: materiales.length === 1 ? materiales[0] : 'Varios', detalle, factura, obs, unidad: '' };
   const source_hash = p.yaEnPlanilla ? null
-    : await hashLibre(supabase, { fecha: p.fecha, proveedor, detalle, factura, debe: total, haber: 0, forma: '', cheque: '' });
+    : await hashMovLibre(supabase, { fecha: p.fecha, proveedor, detalle, factura, debe: total, haber: 0, forma: '', cheque: '' });
 
   const { data, error } = await supabase.rpc('crear_liquidacion', {
     p_proveedor_id: prov.data.id, p_desde: desde, p_hasta: p.hasta, p_fecha: p.fecha, p_remitos: ids, p_total: total,
@@ -89,7 +83,7 @@ export async function pagarLiquidacion(p: PagoInput): Promise<Res> {
   const forma = clean(p.forma), cheque = forma.toLowerCase() === 'cheque' ? clean(p.cheque) : '';
   const fechaPago = p.fechaPago || (forma.toLowerCase() === 'cheque' ? '' : p.fecha);
   const detalle = (compra?.detalle as string | null) ?? `Liquidación N° ${liq.numero}`;
-  const source_hash = await hashLibre(supabase, { fecha: p.fecha, proveedor: liq.proveedor, detalle, factura: '', debe: 0, haber: monto, forma, cheque });
+  const source_hash = await hashMovLibre(supabase, { fecha: p.fecha, proveedor: liq.proveedor, detalle, factura: '', debe: 0, haber: monto, forma, cheque });
   const obs = clean(p.obs);
   const { error } = await supabase.rpc('pagar_liquidacion', {
     p_liq: p.liquidacionId, p_fecha: p.fecha, p_monto: monto, p_forma: forma, p_cheque: cheque, p_fecha_pago: fechaPago || null,

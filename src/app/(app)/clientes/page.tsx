@@ -4,7 +4,8 @@ import { money } from '@/lib/format';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
 import { TablaFiltrable } from '@/components/tabla-filtrable';
-import { CuentaCorriente, type CuentaFila, type CertPend, type CobranzaFila } from './cuenta';
+import { CuentaCorriente, type CuentaFila, type CertPend, type CobranzaFila, type EstadoCliente } from './cuenta';
+import { sinCertificarPorCliente } from '@/lib/pendientes';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,21 +41,35 @@ function Cuenta({ titulo, rows, error }: { titulo: string; rows: Saldo[]; error:
 const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 const num = (v: unknown) => Number(v ?? 0);
 
-async function cuentaCorriente() {
+async function cuentaCorriente(verViajes: boolean) {
   const supabase = await createClient();
-  const [cc, cert, cob, cli, ctaP, diegoP] = await Promise.all([
+  const [cc, cert, cob, cli, ctaP, diegoP, pendAprob, sinCert] = await Promise.all([
     supabase.from('v_cuenta_cliente').select('cliente_id,razon_social,saldo_inicial,al,facturado,cobrado').order('razon_social').limit(2000),
     supabase.from('v_cert_cobro').select('certificado_id,numero,cliente_id,emision,total,pendiente').gt('pendiente', 0.004).limit(3000),
     supabase.from('cobranzas').select('id,numero,fecha,monto,anulada,observaciones,clientes(razon_social),cobranza_items(monto)').order('numero', { ascending: false }).limit(40),
     supabase.from('clientes').select('id,razon_social').eq('activo', true).order('razon_social').limit(2000),
     supabase.from('saldos_clientes_planilla').select('nombre,saldo').eq('fuente', 'cta_clientes').limit(2000),
     supabase.from('saldos_clientes_planilla').select('nombre,saldo').eq('fuente', 'clientes_diego').limit(2000),
+    supabase.from('certificados').select('cliente_id,total').eq('estado', 'pendiente').limit(3000),
+    // Mismo criterio que Cobros y pagos: viajes sin certificar que no se liberaron. Necesita ver Viajes y Certificados.
+    verViajes ? sinCertificarPorCliente(supabase).catch(() => null) : Promise.resolve(null),
   ]);
   if (cc.error) return { listo: false as const, error: cc.error.message };
 
   const cuentas: CuentaFila[] = (cc.data ?? [])
     .map((r) => ({ clienteId: r.cliente_id as string, nombre: r.razon_social as string, saldoInicial: num(r.saldo_inicial), al: (r.al as string | null) ?? null, facturado: num(r.facturado), cobrado: num(r.cobrado) }))
     .filter((c) => c.saldoInicial !== 0 || c.facturado !== 0 || c.cobrado !== 0 || c.al);
+  const estado: Record<string, EstadoCliente> = {};
+  const de = (id: string) => (estado[id] ??= { sinCert: 0, sinCertViajes: 0, sinCertDesde: null, pendAprob: 0, faltaCobrar: 0 });
+  for (const [id, p] of sinCert ?? []) Object.assign(de(id), { sinCert: p.importe, sinCertViajes: p.viajes, sinCertDesde: p.desde });
+  for (const r of pendAprob.data ?? []) de(r.cliente_id as string).pendAprob += num(r.total);
+  for (const r of cert.data ?? []) de(r.cliente_id as string).faltaCobrar += num(r.pendiente);
+  // Clientes que todavía no tienen movimientos en la cuenta pero sí viajes o certificados pendientes
+  const nombres = new Map((cli.data ?? []).map((c) => [c.id as string, c.razon_social as string]));
+  for (const id of Object.keys(estado)) {
+    if (!cuentas.some((c) => c.clienteId === id) && nombres.has(id)) cuentas.push({ clienteId: id, nombre: nombres.get(id)!, saldoInicial: 0, al: null, facturado: 0, cobrado: 0 });
+  }
+  cuentas.sort((a, b) => a.nombre.localeCompare(b.nombre));
   const certs: CertPend[] = (cert.data ?? []).map((r) => ({ id: r.certificado_id as string, clienteId: r.cliente_id as string, numero: r.numero as number, emision: r.emision as string, total: num(r.total), pendiente: num(r.pendiente) }));
   const cobranzas: CobranzaFila[] = (cob.data ?? []).map((r) => {
     const cl = r.clientes as unknown as { razon_social: string } | { razon_social: string }[] | null;
@@ -63,7 +78,7 @@ async function cuentaCorriente() {
   });
   const planilla = (d: { nombre: string; saldo: number }[] | null) => (d ?? []).map((x) => ({ nombre: x.nombre, saldo: num(x.saldo) }));
   return {
-    listo: true as const, cuentas, certs, cobranzas,
+    listo: true as const, cuentas, certs, cobranzas, estado, conViajes: !!sinCert,
     clientes: (cli.data ?? []).map((c) => ({ id: c.id as string, nombre: c.razon_social as string })),
     planillas: { cta: planilla(ctaP.data), diego: planilla(diegoP.data) },
   };
@@ -75,7 +90,7 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
   const { vista } = await searchParams;
   const planilla = vista === 'planilla';
 
-  const datos = planilla ? null : await cuentaCorriente();
+  const datos = planilla ? null : await cuentaCorriente(acceso.puedeVer('viajes') && acceso.puedeVer('certificados'));
   const verPlanillas = planilla || (datos && !datos.listo);
   const [cta, diego] = verPlanillas ? await Promise.all([tabla('cta_clientes'), tabla('clientes_diego')]) : [null, null];
 
@@ -95,8 +110,8 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
 
       {datos?.listo && (
         <>
-          <p className="lede">Deuda de cada cliente = saldo inicial + certificados aprobados − cobranzas. Cada cobranza en efectivo entra sola en la caja diaria.</p>
-          <CuentaCorriente cuentas={datos.cuentas} certs={datos.certs} cobranzas={datos.cobranzas} clientes={datos.clientes} planillas={datos.planillas}
+          <p className="lede">Deuda de cada cliente = saldo inicial + certificados aprobados − cobranzas. El estado sale de lo mismo que Cobros y pagos: viajes sin certificar, certificados esperando aprobación y lo que falta cobrar. Cada cobranza en efectivo entra sola en la caja diaria.</p>
+          <CuentaCorriente cuentas={datos.cuentas} estado={datos.estado} conViajes={datos.conViajes} certs={datos.certs} cobranzas={datos.cobranzas} clientes={datos.clientes} planillas={datos.planillas}
             puedeEscribir={acceso.puedeEscribir('clientes')} hoy={hoyAR()} />
         </>
       )}

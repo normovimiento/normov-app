@@ -9,13 +9,27 @@ export interface CuentaFila { clienteId: string; nombre: string; saldoInicial: n
 export interface CertPend { id: string; clienteId: string; numero: number; emision: string; total: number; pendiente: number }
 export interface CobranzaFila { id: string; numero: number; fecha: string; cliente: string; monto: number; imputado: number; anulada: boolean; observaciones: string | null }
 export interface SaldoPlanilla { nombre: string; saldo: number }
+/** Estado del cliente con el criterio de Cobros y pagos. */
+export interface EstadoCliente { sinCert: number; sinCertViajes: number; sinCertDesde: string | null; pendAprob: number; faltaCobrar: number }
+
+const FORMAS = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['cheque', 'Cheque'], ['especie', 'Especie']] as const;
+type Forma = (typeof FORMAS)[number][0];
+const SIN_ESTADO: EstadoCliente = { sinCert: 0, sinCertViajes: 0, sinCertDesde: null, pendAprob: 0, faltaCobrar: 0 };
+/** Lo más urgente primero: deuda de certificados aprobados, después aprobación pendiente, después viajes para certificar. */
+function etiqueta(e: EstadoCliente, saldo: number): { texto: string; pill: string } {
+  if (e.faltaCobrar > 0.5) return { texto: 'Debe certificados', pill: 'bad' };
+  if (e.pendAprob > 0.5) return { texto: 'Esperando aprobación', pill: 'warn' };
+  if (e.sinCertViajes > 0) return { texto: 'Para certificar', pill: 'info' };
+  if (saldo > 0.5) return { texto: 'Saldo a cobrar', pill: 'warn' };
+  return { texto: 'Al día', pill: 'good' };
+}
 
 const redondeo = (n: number) => Math.round(n * 100) / 100;
 const aNum = (s: string) => { const n = Number(s.replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const saldoDe = (c: CuentaFila) => redondeo(c.saldoInicial + c.facturado - c.cobrado);
 
-export function CuentaCorriente({ cuentas, certs, cobranzas, clientes, planillas, puedeEscribir, hoy }: {
-  cuentas: CuentaFila[]; certs: CertPend[]; cobranzas: CobranzaFila[]; clientes: { id: string; nombre: string }[];
+export function CuentaCorriente({ cuentas, estado, conViajes, certs, cobranzas, clientes, planillas, puedeEscribir, hoy }: {
+  cuentas: CuentaFila[]; estado: Record<string, EstadoCliente>; conViajes: boolean; certs: CertPend[]; cobranzas: CobranzaFila[]; clientes: { id: string; nombre: string }[];
   planillas: { cta: SaldoPlanilla[]; diego: SaldoPlanilla[] }; puedeEscribir: boolean; hoy: string;
 }) {
   const [cobrando, setCobrando] = useState<CuentaFila | null>(null);
@@ -44,6 +58,9 @@ export function CuentaCorriente({ cuentas, certs, cobranzas, clientes, planillas
       <div className="kpis">
         <div className="kpi accent"><div className="l">Saldo a cobrar</div><div className="v">{money(total)}</div></div>
         <div className="kpi"><div className="l">Clientes con saldo</div><div className="v">{cuentas.filter((c) => saldoDe(c) > 0.5).length}</div></div>
+        <div className="kpi"><div className="l">Falta cobrar de certificados</div><div className="v">{money(Object.values(estado).reduce((a, e) => a + e.faltaCobrar, 0))}</div></div>
+        <div className="kpi"><div className="l">Esperando aprobación</div><div className="v">{money(Object.values(estado).reduce((a, e) => a + e.pendAprob, 0))}</div></div>
+        {conViajes && <div className="kpi"><div className="l">Viajes sin certificar</div><div className="v">{money(Object.values(estado).reduce((a, e) => a + e.sinCert, 0))}</div><div className="s">{Object.values(estado).reduce((a, e) => a + e.sinCertViajes, 0)} viajes · sin lo liberado</div></div>}
       </div>
 
       {puedeEscribir && <div className="filters"><button type="button" onClick={() => setInicial(true)}>Saldos iniciales…</button></div>}
@@ -52,18 +69,29 @@ export function CuentaCorriente({ cuentas, certs, cobranzas, clientes, planillas
         <TablaFiltrable
           nombre="clientes" vacio="Todavía no hay clientes con movimientos. Cargá los saldos iniciales o aprobá certificados."
           columnas={[
-            { key: 'nombre', titulo: 'Cliente' }, { key: 'inicial', titulo: 'Saldo inicial', tipo: 'plata', sumar: true },
+            { key: 'nombre', titulo: 'Cliente' }, { key: 'estado', titulo: 'Estado' }, { key: 'saldo', titulo: 'Saldo', tipo: 'plata', sumar: true },
+            { key: 'falta', titulo: 'Falta cobrar (cert.)', tipo: 'plata', sumar: true }, { key: 'aprob', titulo: 'Esperando aprobación', tipo: 'plata', sumar: true },
+            ...(conViajes ? [{ key: 'sincert', titulo: 'Sin certificar', tipo: 'plata' as const, sumar: true }, { key: 'sincertv', titulo: 'Viajes sin cert.', tipo: 'numero' as const, sumar: true }] : []),
+            { key: 'inicial', titulo: 'Saldo inicial', tipo: 'plata', sumar: true },
             { key: 'facturado', titulo: 'Certificados aprobados', tipo: 'plata', sumar: true }, { key: 'cobrado', titulo: 'Cobrado', tipo: 'plata', sumar: true },
-            { key: 'saldo', titulo: 'Saldo', tipo: 'plata', sumar: true }, { key: 'accion', titulo: '', fija: true },
+            { key: 'accion', titulo: '', fija: true },
           ]}
-          filas={cuentas.map((c) => ({
+          filas={cuentas.map((c) => {
+            const e = estado[c.clienteId] ?? SIN_ESTADO;
+            const et = etiqueta(e, saldoDe(c));
+            return {
             id: c.clienteId,
-            v: { nombre: c.nombre, inicial: c.saldoInicial, facturado: c.facturado, cobrado: c.cobrado, saldo: saldoDe(c) },
+            v: {
+              nombre: c.nombre, estado: et.texto, saldo: saldoDe(c), falta: e.faltaCobrar || null, aprob: e.pendAprob || null,
+              sincert: e.sinCert || null, sincertv: e.sinCertViajes || null, inicial: c.saldoInicial, facturado: c.facturado, cobrado: c.cobrado,
+            },
             celdas: {
+              estado: <span className={`pill ${et.pill}`} style={{ whiteSpace: 'nowrap' }}>{et.texto}</span>,
+              ...(e.sinCertViajes ? { sincertv: <span style={{ whiteSpace: 'nowrap' }}>{e.sinCertViajes}{e.sinCertDesde && <span className="muted" style={{ fontSize: 12 }}> desde {fmtFecha(e.sinCertDesde).slice(0, 5)}</span>}</span> } : {}),
               ...(c.al ? { nombre: <>{c.nombre}<div className="muted" style={{ fontSize: 12 }}>desde {fmtFecha(c.al)}</div></> } : {}),
               ...(puedeEscribir ? { accion: <button type="button" className="btn sm" onClick={() => setCobrando(c)}>Cobrar</button> } : { accion: ' ' }),
             },
-          }))}
+          }; })}
         />
       </div>
 
@@ -98,6 +126,8 @@ function ModalCobranza({ cuenta, certs, hoy, onCerrar }: { cuenta: CuentaFila; c
   const [monto, setMonto] = useState('');
   const [fecha, setFecha] = useState(hoy);
   const [nota, setNota] = useState('');
+  const [forma, setForma] = useState<Forma>('efectivo');
+  const [cheque, setCheque] = useState('');
   const [imp, setImp] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -125,7 +155,7 @@ function ModalCobranza({ cuenta, certs, hoy, onCerrar }: { cuenta: CuentaFila; c
     if (pasado) return setError(`Al certificado N° ${certNo(pasado.numero)} solo le faltan cobrar ${money(pasado.pendiente)}.`);
     start(async () => {
       const r = await registrarCobranza({
-        clienteId: cuenta.clienteId, fecha, monto: m, observaciones: nota,
+        clienteId: cuenta.clienteId, fecha, monto: m, observaciones: nota, forma, cheque: forma === 'cheque' ? cheque : '',
         imputaciones: ordenados.filter((c) => aNum(imp[c.id] ?? '') > 0).map((c) => ({ certificadoId: c.id, monto: aNum(imp[c.id]) })),
       });
       if (r.error) setError(r.error); else onCerrar();
@@ -134,7 +164,7 @@ function ModalCobranza({ cuenta, certs, hoy, onCerrar }: { cuenta: CuentaFila; c
 
   return (
     <Modal titulo={`Cobrar a ${cuenta.nombre}`} onCerrar={onCerrar}>
-      <p className="muted" style={{ marginTop: 0 }}>Saldo actual: <strong>{money(saldoDe(cuenta))}</strong>. Cobranza en efectivo: entra sola a la caja del día elegido. Para otra forma de pago, cobrá desde el certificado.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Saldo actual: <strong>{money(saldoDe(cuenta))}</strong>. Puede ser parcial: se imputa a los certificados más viejos primero y lo que sobra queda a cuenta. Solo el efectivo entra a la caja del día.</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <label className="fld">Monto cobrado
           <input inputMode="decimal" value={monto} autoFocus placeholder="0" onChange={(e) => { setMonto(e.target.value); repartir(aNum(e.target.value)); }} />
@@ -142,6 +172,12 @@ function ModalCobranza({ cuenta, certs, hoy, onCerrar }: { cuenta: CuentaFila; c
         <label className="fld">Fecha
           <input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} />
         </label>
+        <label className="fld">Forma de pago
+          <select value={forma} onChange={(e) => setForma(e.target.value as Forma)}>{FORMAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        </label>
+        {forma === 'cheque'
+          ? <label className="fld">N° de cheque<input value={cheque} onChange={(e) => setCheque(e.target.value)} /></label>
+          : <div />}
       </div>
 
       <h3 style={{ marginBottom: 4 }}>Imputar a certificados aprobados</h3>

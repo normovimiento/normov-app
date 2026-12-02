@@ -2,6 +2,8 @@
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso } from '@/lib/permisos';
+import { encolar } from '@/lib/sheets/cola';
+import { certNo, fecha as fechaCorta } from '@/lib/format';
 
 const SIN_PERMISO = 'No tenés permiso para cargar en Saldos de clientes.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,6 +26,8 @@ export interface CobranzaInput {
   monto: number;
   observaciones: string;
   imputaciones: { certificadoId: string; monto: number }[];
+  forma?: 'efectivo' | 'transferencia' | 'cheque' | 'especie';
+  cheque?: string;
 }
 
 export async function registrarCobranza(c: CobranzaInput): Promise<Resultado> {
@@ -32,13 +36,34 @@ export async function registrarCobranza(c: CobranzaInput): Promise<Resultado> {
   if (!UUID.test(c.clienteId) || !FECHA.test(c.fecha)) return { error: 'Datos inválidos.' };
   if (!(c.monto > 0)) return { error: 'El monto cobrado tiene que ser mayor a cero.' };
   if (c.imputaciones.some((i) => !UUID.test(i.certificadoId) || !(i.monto > 0))) return { error: 'Hay una imputación inválida.' };
+  const forma = c.forma ?? 'efectivo';
+  if (!['efectivo', 'transferencia', 'cheque', 'especie'].includes(forma)) return { error: 'Forma de pago desconocida.' };
   const supabase = await createClient();
   const { error } = await supabase.rpc('registrar_cobranza', {
-    p_cliente: c.clienteId, p_fecha: c.fecha, p_monto: Math.round(c.monto * 100) / 100, p_medio: 'efectivo', p_obs: c.observaciones,
+    p_cliente: c.clienteId, p_fecha: c.fecha, p_monto: Math.round(c.monto * 100) / 100, p_medio: forma, p_obs: c.observaciones,
     p_imputaciones: c.imputaciones.map((i) => ({ certificado_id: i.certificadoId, monto: Math.round(i.monto * 100) / 100 })),
     p_autor: a.nombre || a.email,
   });
-  return error ? falla(error) : listo();
+  if (error) return falla(error);
+  // Lo imputado a certificados de la planilla se copia como Haber en Cta Cte Clientes (igual que al cobrar desde el certificado).
+  if (c.imputaciones.length) {
+    const { data } = await supabase.from('certificados').select('id,numero,emision,origen,cliente_planilla,unidad_negocio,clientes(razon_social)')
+      .in('id', c.imputaciones.map((i) => i.certificadoId));
+    const mueve = forma === 'efectivo' || forma === 'transferencia';
+    for (const i of c.imputaciones) {
+      const cert = (data ?? []).find((x) => x.id === i.certificadoId) as unknown as
+        { numero: number; emision: string; origen: string; cliente_planilla: string | null; unidad_negocio: string | null; clientes: { razon_social: string } | null } | undefined;
+      if (cert?.origen !== 'planilla') continue;
+      const comp = `Certificado N° ${certNo(cert.numero)}`;
+      await encolar(supabase, 'cliente', {
+        fecha: c.fecha, cliente: cert.cliente_planilla || cert.clientes?.razon_social || '', unidad: cert.unidad_negocio ?? '',
+        comprobante: comp, detalle: `Cobro del ${comp}`, debe: '', haber: Math.round(i.monto * 100) / 100,
+        forma: forma.charAt(0).toUpperCase() + forma.slice(1), cheque: (c.cheque ?? '').trim(), fechaCobro: mueve ? c.fecha : '',
+        obs: `Cobra ${comp} del ${fechaCorta(cert.emision)}${c.observaciones.trim() ? ` · ${c.observaciones.trim()}` : ''}`, autor: a.nombre || a.email,
+      });
+    }
+  }
+  return listo();
 }
 
 export async function anularCobranza(id: string): Promise<Resultado> {
