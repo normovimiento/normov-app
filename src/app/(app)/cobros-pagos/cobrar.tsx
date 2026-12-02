@@ -22,7 +22,7 @@ interface ClienteFila {
   cantidades: Partial<Record<ViajeCobro['unidad'], number>>; importe: number;
 }
 const MOTIVO: Record<Prioridad, { texto: string; pill: string } | null> = {
-  0: { texto: 'Viajó esta semana', pill: 'good' }, 1: { texto: 'Pendiente semana anterior', pill: 'warn' }, 2: { texto: 'Atrasados viejos', pill: 'bad' }, 3: null,
+  0: { texto: 'Esta semana', pill: 'good' }, 1: { texto: 'Semana anterior', pill: 'warn' }, 2: { texto: 'Atrasados viejos', pill: 'bad' }, 3: null,
 };
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const cantidades = (c: ClienteFila['cantidades']) =>
@@ -142,7 +142,7 @@ export function Cobrar({ viajes, certificados, semana, hoy, puedeCertificar, sin
 
         <table>
           <thead>
-            <tr><th>Cliente</th><th /><th className="r">Viajes esta semana</th><th className="r">Sin certificar</th><th className="r">Cantidad sin certificar</th><th className="r">Importe sin certificar</th><th /></tr>
+            <tr><th>Cliente</th><th className="r" title="Importe de los viajes sin certificar">A certificar</th><th /><th className="r" title="Viajes sin certificar (entre paréntesis, los anotados tarde)">Viajes pend.</th><th className="r" title="Viajes de esta semana, certificados o no">Esta semana</th><th className="r">Cantidad</th><th className="tf-pegada" /></tr>
           </thead>
           <tbody>
             {visibles.map((c) => {
@@ -153,12 +153,12 @@ export function Cobrar({ viajes, certificados, semana, hoy, puedeCertificar, sin
                 <Fragment key={c.id}>
                   <tr onClick={() => c.viajes.length && setAbierto(open ? null : c.id)} style={{ cursor: c.viajes.length ? 'pointer' : 'default', background: open ? 'var(--surface-2, rgba(0,0,0,.03))' : undefined }}>
                     <td><strong>{c.nombre}</strong></td>
-                    <td>{motivo && <span className={`pill ${motivo.pill}`}>{motivo.texto}</span>}</td>
+                    <td className="r" style={{ whiteSpace: 'nowrap' }}><strong>{c.viajes.length ? money(c.importe) : '—'}</strong></td>
+                    <td>{motivo && <span className={`pill ${motivo.pill}`} style={{ whiteSpace: 'nowrap' }}>{motivo.texto}</span>}</td>
+                    <td className="r" style={{ whiteSpace: 'nowrap' }}>{c.viajes.length || '—'}{tarde > 0 && <span className="muted" style={{ fontSize: 12 }}> ({tarde} tarde)</span>}</td>
                     <td className="r">{c.enSemana || '—'}</td>
-                    <td className="r">{c.viajes.length || '—'}{tarde > 0 && <span className="muted" style={{ fontSize: 12 }}> ({tarde} tarde)</span>}</td>
-                    <td className="r">{cantidades(c.cantidades)}</td>
-                    <td className="r"><strong>{c.viajes.length ? money(c.importe) : '—'}</strong></td>
-                    <td className="r">
+                    <td className="r" style={{ whiteSpace: 'nowrap' }}>{cantidades(c.cantidades)}</td>
+                    <td className="r tf-pegada">
                       {c.viajes.length > 0
                         ? <button type="button" className={`btn sm${open ? '' : ' primary'}`} onClick={(e) => { e.stopPropagation(); setAbierto(open ? null : c.id); }}>{open ? 'Cerrar' : 'Ver viajes'}</button>
                         : <span className="muted" style={{ fontSize: 12.5 }}>Todo certificado</span>}

@@ -10,6 +10,7 @@ import { semanaDe, inicioAtrasados, etiquetaSemana } from '@/lib/semana';
 import { estadoCert, type EstadoBase } from '@/lib/cert-estado';
 import { Cobrar, type ViajeCobro, type CertSemana } from './cobrar';
 import { Pagar, type ViajePago, type Liquidacion } from './pagar';
+import { LiberarDeuda, type Corte, type OpcionCorte } from './liberar';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,6 +59,24 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
   const ids = viajes.map((v) => v.id);
   const enSemana = (f: string) => f >= sem.desde && f <= sem.hasta;
 
+  // Cortes de deuda vigentes de esta pestaña: lo anterior a su fecha ya está saldado y no se muestra.
+  let cortes: Corte[] = [];
+  let falta0031 = false;
+  {
+    const { data, error: e } = await supabase.from('cortes_deuda').select('id,clave,nombre,hasta,viajes,importe,nota,autor,creado')
+      .eq('tipo', tab === 'cobrar' ? 'cobro' : 'pago').eq('anulado', false).order('creado', { ascending: false });
+    if (e) falta0031 = /cortes_deuda|schema cache|does not exist|Could not find/i.test(e.message);
+    cortes = (data ?? []).map((c) => ({ id: c.id as string, clave: c.clave as string | null, nombre: c.nombre as string | null, hasta: c.hasta as string,
+      viajes: Number(c.viajes ?? 0), importe: Number(c.importe ?? 0), nota: c.nota as string | null, autor: c.autor as string | null, creado: c.creado as string }));
+  }
+  const corteHasta = new Map<string | null, string>();
+  for (const c of cortes) if (!corteHasta.has(c.clave) || c.hasta > corteHasta.get(c.clave)!) corteHasta.set(c.clave, c.hasta);
+  const liberado = (clave: string, fecha: string) => {
+    const h = [corteHasta.get(null), corteHasta.get(clave)].filter(Boolean) as string[];
+    return h.some((x) => fecha <= x);
+  };
+  let opcionesCorte: OpcionCorte[] = [];
+
   let contenido: React.ReactNode = null;
   const kpis: { l: string; v: string; s: string; accent?: boolean }[] = [];
 
@@ -70,7 +89,7 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
       for (const i of items) certificados.set(i.remito_id, i.certificados?.numero ?? 0);
     } catch (e) { error = e instanceof Error ? e.message : String(e); }
 
-    const filas: ViajeCobro[] = viajes.filter((v) => !certificados.has(v.id) && v.clientes).map((v) => ({
+    const filas: ViajeCobro[] = viajes.filter((v) => !certificados.has(v.id) && v.clientes && !liberado(v.clientes.id, v.fecha)).map((v) => ({
       id: v.id, numero: v.numero, fecha: v.fecha, clienteId: v.clientes!.id, cliente: v.clientes!.razon_social, obra: v.obras?.nombre ?? null,
       material: v.materiales?.nombre ?? null, unidad: (v.materiales?.unidad ?? 'm3') as ViajeCobro['unidad'], cantidad: Number(v.cantidad), precio: Number(v.precio),
       atrasado: !enSemana(v.fecha), semana: etiquetaSemana(v.fecha),
@@ -104,6 +123,13 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
 
     const deSemana = filas.filter((f) => !f.atrasado), tarde = filas.filter((f) => f.atrasado);
     const imp = (xs: ViajeCobro[]) => xs.reduce((s, f) => s + f.cantidad * f.precio, 0);
+    const porCli = new Map<string, OpcionCorte>();
+    for (const f of filas) {
+      const o = porCli.get(f.clienteId) ?? { clave: f.clienteId, nombre: f.cliente, viajes: [] };
+      o.viajes.push({ fecha: f.fecha, importe: f.cantidad * f.precio });
+      porCli.set(f.clienteId, o);
+    }
+    opcionesCorte = [...porCli.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
     const porCobrar = certsSemana.reduce((s, c) => s + (c.saldo ?? 0), 0);
     kpis.push(
       { l: 'Viajes de la semana sin certificar', v: money(imp(deSemana)), s: `${deSemana.length} viajes`, accent: true },
@@ -127,7 +153,7 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
       if (/liquidacion|schema cache|does not exist/i.test(m)) falta0029 = true; else error = m;
     }
 
-    const libres = viajes.filter((v) => !liquidados.has(v.id));
+    const libres = viajes.filter((v) => !liquidados.has(v.id) && !liberado(v.cantera || '(sin cantera)', v.fecha));
     const filas: ViajePago[] = libres.filter((v) => Number(v.costo) > 0).map((v) => ({
       id: v.id, numero: v.numero, fecha: v.fecha, cantera: v.cantera || '(sin cantera)', cliente: v.clientes?.razon_social ?? null,
       material: v.materiales?.nombre ?? null, unidad: v.materiales?.unidad ?? 'm3', cantidad: Number(v.cantidad), costo: Number(v.costo), camion: v.camion,
@@ -167,6 +193,13 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
 
     const deSemana = filas.filter((f) => !f.atrasado), tarde = filas.filter((f) => f.atrasado);
     const imp = (xs: ViajePago[]) => xs.reduce((s, f) => s + f.costo, 0);
+    const porCant = new Map<string, OpcionCorte>();
+    for (const f of filas) {
+      const o = porCant.get(f.cantera) ?? { clave: f.cantera, nombre: f.cantera, viajes: [] };
+      o.viajes.push({ fecha: f.fecha, importe: f.costo });
+      porCant.set(f.cantera, o);
+    }
+    opcionesCorte = [...porCant.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
     kpis.push(
       { l: 'Material de la semana sin liquidar', v: money(imp(deSemana)), s: `${deSemana.length} viajes`, accent: true },
       { l: 'Anotados tarde sin liquidar', v: money(imp(tarde)), s: `${tarde.length} viajes de las ${atras} semanas anteriores` },
@@ -217,9 +250,16 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
       {error && <div className="banner err">{error}</div>}
       {falta0029 && <div className="banner err">Falta correr la migración <strong>0029_liquidaciones_proveedor.sql</strong> en Supabase para liquidar y pagar a proveedores.</div>}
 
+      {falta0031 && <div className="banner err">Falta correr la migración <strong>0031_cortes_deuda.sql</strong> en Supabase para poder liberar deuda.</div>}
+
       <div className="kpis">
         {kpis.map((k) => <div key={k.l} className={`kpi${k.accent ? ' accent' : ''}`}><div className="l">{k.l}</div><div className="v">{k.v}</div><div className="s">{k.s}</div></div>)}
       </div>
+
+      {!falta0031 && (
+        <LiberarDeuda tipo={tab === 'cobrar' ? 'cobro' : 'pago'} opciones={opcionesCorte} cortes={cortes} hoy={hoy} semanaDesde={sem.desde} atras={atras}
+          puedeLiberar={acceso.puedeEscribir(tab === 'cobrar' ? 'certificados' : 'proveedores')} />
+      )}
 
       {contenido}
     </>

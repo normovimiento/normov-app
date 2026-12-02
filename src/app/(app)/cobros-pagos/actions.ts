@@ -126,3 +126,41 @@ export async function anularPago(movId: string): Promise<Res> {
   refrescar();
   return { error: null };
 }
+
+// ───────────── liberar deuda hasta una fecha ─────────────
+export interface CorteInput {
+  tipo: 'cobro' | 'pago';
+  /** cobro: id del cliente · pago: nombre de la cantera · null: todos */
+  clave: string | null; nombre: string | null; hasta: string; nota: string; viajes: number; importe: number;
+}
+const MOD_CORTE = { cobro: 'certificados', pago: 'proveedores' } as const;
+const msgCorte = (m: string) => (/cortes_deuda|schema cache|does not exist|Could not find/i.test(m) ? 'Falta correr la migración 0031_cortes_deuda.sql en Supabase.' : m);
+
+/** Da por saldado todo lo anterior a `hasta` (inclusive): esos viajes dejan de aparecer para cobrar o pagar. No borra nada. */
+export async function liberarDeuda(c: CorteInput): Promise<Res> {
+  const a = await getAcceso();
+  if (c.tipo !== 'cobro' && c.tipo !== 'pago') return { error: 'Datos inválidos.' };
+  if (!a?.puedeEscribir(MOD_CORTE[c.tipo])) return { error: 'No tenés permiso para liberar deuda en esta sección.' };
+  if (!ISO.test(c.hasta)) return { error: 'Elegí la fecha hasta la que se libera.' };
+  if (c.tipo === 'cobro' && c.clave !== null && !UUID.test(c.clave)) return { error: 'Cliente inválido.' };
+  const supabase = await createClient();
+  const { error } = await supabase.from('cortes_deuda').insert({
+    tipo: c.tipo, clave: c.clave ? c.clave.trim() : null, nombre: c.nombre ? clean(c.nombre) : null, hasta: c.hasta,
+    viajes: Math.max(0, Math.round(c.viajes)) || 0, importe: r2(c.importe) || 0, nota: clean(c.nota) || null,
+    autor: a.nombre || a.email, creado_por: a.userId,
+  });
+  if (error) return { error: msgCorte(error.message) };
+  revalidatePath('/cobros-pagos');
+  return { error: null };
+}
+
+export async function deshacerCorte(id: string): Promise<Res> {
+  const a = await getAcceso();
+  if (!a || !UUID.test(id)) return { error: 'Corte inválido.' };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('cortes_deuda').update({ anulado: true }).eq('id', id).select('id');
+  if (error) return { error: msgCorte(error.message) };
+  if (!data?.length) return { error: 'No se pudo deshacer (¿ya estaba deshecho o no tenés permiso?).' };
+  revalidatePath('/cobros-pagos');
+  return { error: null };
+}
