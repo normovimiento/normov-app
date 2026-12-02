@@ -3,12 +3,12 @@ export const EMPRESA = {
   nombre: 'NOR MOV',
   razonSocial: 'Nor Movimiento SAS',
   /** Frase corta bajo el título. */
-  bajada: 'Transporte y provisión de materiales para obras.',
+  bajada: 'Movimiento de suelo, transporte y provisión de materiales para obras.',
   /** Solo números con código de país, sin + ni espacios (ej: 5493810000000). Si está vacío no se muestra el botón de WhatsApp. */
-  whatsapp: '',
-  email: '',
-  telefono: '',
-  zona: '',
+  whatsapp: '+5493815777302',
+  email: 'normovimientos@gmailcom',
+  telefono: '+5493815777302',
+  zona: 'San Miguel De Tucumán',
 };
 
 /** Datos fiscales y de contacto para los documentos que se mandan a clientes (PDF de presupuestos).

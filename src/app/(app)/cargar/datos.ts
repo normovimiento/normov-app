@@ -124,22 +124,40 @@ export async function catalogoCheque(db: SupabaseClient): Promise<CatalogoCheque
 }
 
 // ───────────── historial de lo cargado desde la app ─────────────
-export interface ItemHistorial { id: string; titulo: string; detalle: string; cuando: string; autor: string | null; fotoPath: string | null }
+export interface ItemHistorial {
+  id: string; titulo: string; detalle: string; cuando: string; autor: string | null; fotoPath: string | null;
+  /** Solo viajes: los datos para volver a cargarlo igual (sin el remito), como parámetros de /cargar */
+  repetir?: Record<string, string>;
+}
 const cuando = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-AR', { timeZone: 'America/Argentina/Tucuman', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 
 type Fila = Record<string, unknown>;
+type FilaViaje = Fila & { clientes: { razon_social: string } | null; obras: { nombre: string } | null; materiales: { nombre: string } | null };
+const texto = (x: unknown) => (typeof x === 'string' && x.trim() && x !== '—' ? x : '');
+/** Los datos de un viaje ya cargado, listos para cargar otro igual: todo menos el remito y el adjunto. */
+function repetirViaje(r: FilaViaje): Record<string, string> {
+  const cantidad = Number(r.cantidad) || 0, neto = Number(r.neto) || 0, total = Number(r.total) || 0, costo = Number(r.costo) || 0;
+  const q: Record<string, string> = {
+    fecha: String(r.fecha ?? ''), razon: r.clientes?.razon_social ?? '', cliente: r.obras?.nombre ?? '', material: r.materiales?.nombre ?? '',
+    cantidad: cantidad > 0 ? String(cantidad) : '', precio: r.precio != null ? String(r.precio) : '',
+    costo: costo > 0 && cantidad > 0 ? String(Math.round((costo / cantidad) * 100) / 100) : '',
+    cantera: texto(r.cantera), camion: texto(r.camion), chofer: texto(r.chofer), iva: neto > 0 && total > neto + 0.01 ? '1' : '',
+  };
+  return Object.fromEntries(Object.entries(q).filter(([, v]) => v));
+}
 export async function historial(db: SupabaseClient, tipo: 'viaje' | 'combustible' | 'proveedor' | 'cheque'): Promise<ItemHistorial[]> {
   const N = 15;
   if (tipo === 'viaje') {
-    const columnas = (conId: boolean): string => `id,${conId ? 'id_viaje,' : ''}numero,fecha,cantidad,total,autor,creado,foto_path,clientes(razon_social),obras(nombre),materiales(nombre)`;
+    const columnas = (conId: boolean): string => `id,${conId ? 'id_viaje,' : ''}numero,fecha,cantidad,precio,neto,total,costo,cantera,camion,chofer,autor,creado,foto_path,clientes(razon_social),obras(nombre),materiales(nombre)`;
     const pedir = (conId: boolean) => db.from('remitos').select(columnas(conId)).eq('origen', 'manual').order('creado', { ascending: false }).limit(N);
     let { data, error } = await pedir(true);
     if (error && /id_viaje/.test(error.message)) ({ data, error } = await pedir(false)); // antes de la migración 0007
     void error;
-    return ((data ?? []) as unknown as (Fila & { clientes: { razon_social: string } | null; obras: { nombre: string } | null; materiales: { nombre: string } | null })[]).map((r) => ({
+    return ((data ?? []) as unknown as FilaViaje[]).map((r) => ({
       id: r.id as string, titulo: `${fmtFecha(r.fecha as string)} · remito ${fmtRemito(r.numero as string)}${r.id_viaje ? ` · ID ${r.id_viaje}` : ''}`,
       detalle: `${r.obras?.nombre ?? r.clientes?.razon_social ?? '—'} · ${r.materiales?.nombre ?? '—'} · ${num2(r.cantidad as number)} · ${money(r.total as number)}`,
       cuando: cuando(r.creado as string), autor: (r.autor as string) ?? null, fotoPath: (r.foto_path as string) ?? null,
+      repetir: repetirViaje(r),
     }));
   }
   if (tipo === 'combustible') {

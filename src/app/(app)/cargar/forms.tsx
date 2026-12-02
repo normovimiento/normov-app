@@ -33,11 +33,17 @@ function Vista({ archivo }: { archivo: File | null }) {
   return url ? <img src={url} alt="Vista previa del adjunto" style={{ maxHeight: 120, borderRadius: 6, border: '1px solid var(--line)' }} /> : null;
 }
 
-function FormCarga({ carpeta, campos, inicial, mantener, opciones, alCambiar, resumen, guardar, boton }: {
+/** Carga en serie: después de guardar quedan todos los datos menos `excepto` (ej.: el remito) y el cursor vuelve a `foco`. */
+interface Repetir { excepto: string[]; foco: string; etiqueta: string; enfocarAlInicio?: boolean }
+
+function FormCarga({ carpeta, campos, inicial, mantener, opciones, alCambiar, resumen, guardar, boton, repetir }: {
   carpeta: CarpetaAdjunto; campos: Campo[]; inicial: Valores; mantener: string[]; opciones: Opciones; alCambiar?: AlCambiar;
-  resumen?: (v: Valores) => React.ReactNode; guardar: (e: EntradaCarga) => Promise<Resultado>; boton: string;
+  resumen?: (v: Valores) => React.ReactNode; guardar: (e: EntradaCarga) => Promise<Resultado>; boton: string; repetir?: Repetir;
 }) {
   const [v, setV] = useState<Valores>(inicial);
+  const [mantenerTodo, setMantenerTodo] = useState(true);
+  const enfocar = (k: string) => requestAnimationFrame(() => { const el = document.getElementById(`f-${carpeta}-${k}`); if (el instanceof HTMLElement) { el.focus(); if (el instanceof HTMLInputElement) el.select(); } });
+  useEffect(() => { if (repetir?.enfocarAlInicio) enfocar(repetir.foco); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [archivo, setArchivo] = useState<File | null>(null);
   const [claveArchivo, setClaveArchivo] = useState(0);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -72,9 +78,16 @@ function FormCarga({ carpeta, campos, inicial, mantener, opciones, alCambiar, re
     }
     setConfirmacion(null);
     setMsg({ ok: true, texto: r.mensaje ?? 'Guardado.' });
-    setV(Object.fromEntries(Object.entries(inicial).map(([k, val]) => [k, mantener.includes(k) ? v[k] ?? val : val])));
-    tocados.current = new Set();
+    if (repetir && mantenerTodo) {
+      // Queda todo para el próximo (y lo tocado a mano sigue contando como tocado); solo se vacía lo que cambia de un viaje a otro
+      setV(Object.fromEntries(Object.entries(v).map(([k, val]) => [k, repetir.excepto.includes(k) ? inicial[k] ?? '' : val])));
+      for (const k of repetir.excepto) tocados.current.delete(k);
+    } else {
+      setV(Object.fromEntries(Object.entries(inicial).map(([k, val]) => [k, mantener.includes(k) ? v[k] ?? val : val])));
+      tocados.current = new Set();
+    }
     setArchivo(null); setClaveArchivo((c) => c + 1);
+    if (repetir) enfocar(repetir.foco);
   }
 
   function enviar(ev: React.FormEvent) {
@@ -153,25 +166,37 @@ function FormCarga({ carpeta, campos, inicial, mantener, opciones, alCambiar, re
           </div>
         </div>
       )}
-      <div className="row"><button type="submit" className="primary" disabled={pending || !!confirmacion}>{pending ? 'Guardando…' : boton}</button></div>
+      <div className="row">
+        <button type="submit" className="primary" disabled={pending || !!confirmacion}>{pending ? 'Guardando…' : boton}</button>
+        {repetir && (
+          <label className="row" style={{ gap: 6, fontSize: 13.5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={mantenerTodo} onChange={(e) => setMantenerTodo(e.target.checked)} style={{ minHeight: 'auto' }} /> {repetir.etiqueta}
+          </label>
+        )}
+      </div>
     </form>
   );
 }
 
 // ───────────── viaje ─────────────
-export function FormViaje({ catalogo: cat, hoy, precarga }: { catalogo: CatalogoViaje; hoy: string; precarga?: { razon?: string; cliente?: string; material?: string; camion?: string; chofer?: string; cantidad?: string; fecha?: string; cantera?: string; plan?: string } }) {
+export function FormViaje({ catalogo: cat, hoy, precarga }: { catalogo: CatalogoViaje; hoy: string; precarga?: { razon?: string; cliente?: string; material?: string; camion?: string; chofer?: string; cantidad?: string; fecha?: string; cantera?: string; plan?: string; precio?: string; costoUnit?: string; iva?: string } }) {
   const base: Valores = {
     ...(precarga?.plan ? { plan: precarga.plan } : {}), // no es un campo: viaja con el formulario y el servidor lo vincula al pedido
     fecha: precarga?.fecha ?? hoy, remito: '', razon: precarga?.razon ?? '', cliente: precarga?.cliente ?? '', material: precarga?.material ?? '', cantidad: precarga?.cantidad ?? '',
-    precio: '', cantera: precarga?.cantera ?? '', camion: precarga?.camion ?? '', chofer: precarga?.chofer ?? '', costoUnit: '', iva: '',
+    precio: '', cantera: precarga?.cantera ?? '', camion: precarga?.camion ?? '', chofer: precarga?.chofer ?? '', costoUnit: '', iva: precarga?.iva ?? '',
   };
   const delaLista = (v: Valores) => precioDeLista(cat.lista, { nombres: [v.cliente, v.razon], material: v.material, cantidad: n(v.cantidad), fecha: v.fecha });
   const delCosto = (v: Valores) => costoDeLista(cat.costos, { cantera: v.cantera, material: v.material, fecha: v.fecha });
   // Si ya llegan material y cantidad (desde Planeación), el precio de la lista queda sugerido desde el principio; el costo, con cantera y material
-  const inicial: Valores = { ...base, precio: delaLista(base) ? String(delaLista(base)!.precio) : '', costoUnit: delCosto(base) ? String(delCosto(base)!.costo) : '' };
+  // Al repetir un viaje ya cargado, mandan el precio y el costo que tenía
+  const inicial: Valores = {
+    ...base,
+    precio: precarga?.precio ?? (delaLista(base) ? String(delaLista(base)!.precio) : ''),
+    costoUnit: precarga?.costoUnit ?? (delCosto(base) ? String(delCosto(base)!.costo) : ''),
+  };
   const campos: Campo[] = [
     { k: 'fecha', label: 'Fecha', tipo: 'date', req: true },
-    { k: 'remito', label: 'N° remito', tipo: 'text', ayuda: 'Dejalo vacío si el viaje no tiene remito: se guarda igual, como "(sin número)".' },
+    { k: 'remito', label: 'N° remito', tipo: 'text', ayuda: 'Dejalo vacío si el viaje no tiene remito: se guarda igual, como "(sin número)". Enter guarda el viaje.' },
     { k: 'razon', label: 'Razón social', tipo: 'combo' },
     { k: 'cliente', label: 'Cliente / obra', tipo: 'combo', req: true },
     { k: 'material', label: 'Material', tipo: 'combo', req: true },
@@ -251,7 +276,8 @@ export function FormViaje({ catalogo: cat, hoy, precarga }: { catalogo: Catalogo
       </>
     );
   };
-  return <FormCarga carpeta="viajes" campos={campos} inicial={inicial} mantener={precarga ? ['fecha', 'razon', 'cliente', 'material', 'camion', 'chofer', 'cantera'] : ['fecha']} opciones={opciones} alCambiar={alCambiar} resumen={resumen} guardar={guardarViaje} boton="Guardar viaje" />;
+  return <FormCarga carpeta="viajes" campos={campos} inicial={inicial} mantener={precarga ? ['fecha', 'razon', 'cliente', 'material', 'camion', 'chofer', 'cantera'] : ['fecha']} opciones={opciones} alCambiar={alCambiar} resumen={resumen} guardar={guardarViaje} boton="Guardar viaje"
+    repetir={{ excepto: ['remito'], foco: 'remito', etiqueta: 'Mantener los datos para el próximo viaje (solo se borra el remito)', enfocarAlInicio: !!precarga }} />;
 }
 
 // ───────────── combustible ─────────────
