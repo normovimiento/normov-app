@@ -53,3 +53,17 @@ test('cálculo: avance por viajes, montos y cobros', () => {
   assert.equal(choques.length, 1); // el mismo camión en dos obras que se pisan desde el 20/11
   assert.ok(p.flags.some((f) => /Choque/.test(f[1])));
 });
+
+test('horas máquina: cargadas contra contratadas, y sin certificar', async () => {
+  const { maquinas } = await import('../app/(app)/frentes/[id]/horas');
+  const l = {
+    Proyectos: [['ID', 'Proyecto', 'Unidad de precio', 'Cantidad contratada'], ['M-1', 'Alquiler', 'Hora', 520]],
+    Equipos: [['ID proyecto', 'Equipo', 'Propio / Alquilado', 'Horas contratadas', 'Unidad de cobro'], ['M-1', 'Retro', 'Alquilado', 320, 'Hora'], ['M-1', 'Topadora', 'Alquilado', 200, 'Hora']],
+    Horas: [['Fecha', 'ID proyecto', 'Equipo', 'Horas', 'Certificado'], ['2026-12-01', 'M-1', 'Retro', 8, 'Cert 1'], ['2026-12-02', 'M-1', 'Retro', 6, ''], ['2026-12-02', 'M-1', 'Topadora', 4, 'Cert 1']],
+  };
+  const { frentes } = enriquecer(parseFrentes(l), new Date(2026, 11, 10));
+  const m = maquinas(frentes[0]);
+  const retro = m.find((x) => x.nombre === 'Retro')!;
+  assert.equal(retro.usadas, 14); assert.equal(retro.cont, 320); assert.equal(retro.sinCert, 6); assert.equal(retro.dias, 2);
+  assert.equal(frentes[0].hecho, 18); // el avance de un frente por horas sale de las horas cargadas
+});

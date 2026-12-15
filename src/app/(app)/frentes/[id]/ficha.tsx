@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { enriquecer, estadoCls, rubroKey, type DatosFrentes, type DocumentoRaw, type Frente } from '@/lib/frentes';
+import { enriquecer, esMaq, estadoCls, rubroKey, type DatosFrentes, type DocumentoRaw, type Frente } from '@/lib/frentes';
 import { Resumen } from './resumen';
 import { Documentos, type Archivo } from './documentos';
 import { Estado } from './estado';
+import { Horas } from './horas';
 
 export type { Archivo };
-type Tab = 'res' | 'doc' | 'mov';
+type Tab = 'res' | 'hs' | 'doc' | 'mov';
 
 export function Ficha({ datos, id, archivos, puedeEscribir }: { datos: DatosFrentes; id: string; archivos: Archivo[]; puedeEscribir: boolean }) {
   const hoy = useMemo(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }, []);
@@ -31,13 +32,14 @@ export function Ficha({ datos, id, archivos, puedeEscribir }: { datos: DatosFren
         <div className="fr-note">{quien}</div>
         {p.desc && <p>{p.desc}</p>}
         <div className="fr-tabs" role="tablist" style={{ alignSelf: 'flex-start', marginTop: 8 }}>
-          {([['res', 'Resumen'], ['doc', 'Documentos y plan'], ['mov', 'Estado, cobros y pagos']] as [Tab, string][]).map(([k, t]) => (
+          {([['res', 'Resumen'], ...(esMaq(p) || p.horas.length ? [['hs', 'Horas máquina']] : []), ['doc', 'Documentos y plan'], ['mov', 'Estado, cobros y pagos']] as [Tab, string][]).map(([k, t]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t}</button>
           ))}
         </div>
       </div>
       <div className="fr-body">
         {tab === 'res' && <Resumen p={p} hoy={hoy} />}
+        {tab === 'hs' && <Horas p={p} puedeEscribir={puedeEscribir} />}
         {tab === 'doc' && <Documentos p={p} archivos={archivos} docsPlanilla={docsPlanilla} puedeEscribir={puedeEscribir} />}
         {tab === 'mov' && <Estado p={p} />}
       </div>

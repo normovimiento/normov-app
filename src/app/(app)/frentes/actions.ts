@@ -22,6 +22,27 @@ export async function agregarArchivo(e: { frenteId: string; tipo: string; nombre
   return { error: null };
 }
 
+export interface ParteHoras { frenteId: string; fecha: string; operador: string; observaciones: string; horas: { equipo: string; hs: number }[] }
+
+/** Deja el parte de horas en la cola: el Apps Script de Proyectos NORMOV lo escribe en la hoja Horas (la planilla es la fuente). */
+export async function cargarHoras(p: ParteHoras): Promise<Res> {
+  const a = await getAcceso();
+  if (!a?.puedeEscribir('frentes')) return { error: 'No tenés permiso para cargar horas en Frentes de obra.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.fecha)) return { error: 'Poné la fecha del parte.' };
+  const filas = p.horas.filter((h) => h.hs > 0);
+  if (!filas.length) return { error: 'Cargá las horas de al menos una máquina.' };
+  if (filas.some((h) => !h.equipo.trim() || !Number.isFinite(h.hs) || h.hs > 1000)) return { error: 'Revisá las horas: tienen que ser números válidos.' };
+  const supabase = await createClient();
+  const { data: fr } = await supabase.from('frentes').select('id').eq('id', p.frenteId).maybeSingle();
+  if (!fr) return { error: 'No se encontró el frente.' };
+  const { error } = await supabase.from('sheet_cola').insert(filas.map((h) => ({
+    tipo: 'horas',
+    datos: { frenteId: p.frenteId, fecha: p.fecha, equipo: h.equipo.trim(), horas: Math.round(h.hs * 100) / 100, operador: p.operador.trim().slice(0, 80), observaciones: p.observaciones.trim().slice(0, 300), autor: a.nombre },
+  })));
+  if (error) return { error: /sheet_cola_tipo_check|violates check/.test(error.message) ? 'Falta correr la migración 0034_horas_cola.sql en Supabase.' : error.message };
+  return { error: null };
+}
+
 export async function quitarArchivo(id: string): Promise<Res> {
   const a = await getAcceso();
   if (!a?.puedeEscribir('frentes')) return { error: 'No tenés permiso para quitar archivos.' };

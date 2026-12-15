@@ -148,7 +148,7 @@ export function Tablero({ pedidos: todos, cat, hoy, planListo, puedeCargar, pued
         {columna('remitado', 'Realizado', remitados, 'Pedidos con todo entregado, listos para completar.')}
       </div>
 
-      {editando && <Formulario pedido={editando === 'nuevo' ? null : editando} cat={cat} segmentoInicial={vista === 'todos' ? undefined : vista} onCerrar={() => setEditando(null)} />}
+      {editando && <Formulario pedido={editando === 'nuevo' ? null : editando} cat={cat} segmentoInicial={vista === 'todos' || vista === 'frente' ? undefined : vista} onCerrar={() => setEditando(null)} />}
       {vinculando && <Vincular pedido={vinculando} puedeVincular={puedeVincular} puedeCargarViaje={puedeCargarViaje} onCerrar={() => setVinculando(null)} />}
     </>
   );

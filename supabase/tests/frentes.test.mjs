@@ -57,3 +57,25 @@ test('al desaparecer un frente se van su detalle y sus archivos', async () => {
   assert.equal((await q('select count(*)::int n from frente_filas')).rows[0].n, 0);
   assert.equal((await q('select count(*)::int n from frente_archivos')).rows[0].n, 0);
 });
+
+test('horas: solo quien carga en frentes deja un parte en la cola', async () => {
+  const ins = "insert into sheet_cola (tipo, datos) values ('horas', '{\"frenteId\":\"P-001 VA\",\"fecha\":\"2026-12-01\",\"equipo\":\"RETRO\",\"horas\":8}'::jsonb)";
+  await como(ESC, () => q(ins));
+  assert.equal((await q("select count(*)::int n from sheet_cola where tipo = 'horas'")).rows[0].n, 1);
+  await assert.rejects(() => como(VE, () => q(ins)), /row-level security|policy/i);
+  await assert.rejects(() => como(SIN, () => q(ins)), /row-level security|policy/i);
+});
+
+test('planeación: un viaje puede ser de un frente (sin pedido), se marca hecho y se borra con el frente', async () => {
+  await q("insert into frentes (id, nombre, estado, rubro, cliente, datos) values ('P-008 Y', 'Plan', 'Aprobado', 'FLETES', 'Y', '{}'::jsonb)");
+  const cam = (await q("insert into camiones (patente, capacidad) values ('AA111BB', 12) returning id")).rows[0].id;
+  const viaje = (await q("insert into plan_viajes (fecha, camion_id, orden, frente_id, material_txt, cantidad) values ('2026-12-10', $1, 1, 'P-008 Y', 'piedra', 10) returning id", [cam])).rows[0].id;
+  // sin pedido ni frente no vale
+  await assert.rejects(() => q("insert into plan_viajes (fecha, camion_id, orden, cantidad) values ('2026-12-10', $1, 2, 5)", [cam]), /plan_viajes_origen_check/);
+  await q('select marcar_viaje_hecho($1, true)', [viaje]);
+  assert.equal((await q('select hecho from plan_viajes where id = $1', [viaje])).rows[0].hecho, true);
+  await q("insert into frentes (id, nombre, estado, rubro, cliente, datos) values ('P-009 X', 'Otra', 'Aprobado', 'FLETES', 'X', '{}'::jsonb)");
+  const v2 = (await q("insert into plan_viajes (fecha, camion_id, orden, frente_id, cantidad) values ('2026-12-10', $1, 3, 'P-009 X', 5) returning id", [cam])).rows[0].id;
+  await q("delete from frentes where id = 'P-009 X'");
+  assert.equal((await q('select count(*)::int n from plan_viajes where id = $1', [v2])).rows[0].n, 0);
+});

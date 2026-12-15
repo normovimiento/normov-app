@@ -3,6 +3,7 @@
    Se autoriza con SYNC_SECRET, igual que /api/sync. */
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { TIPOS_FRENTES } from '@/lib/sheets/cola';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,10 @@ export async function GET(req: Request) {
   if (!autorizado(req)) return NextResponse.json({ ok: false, error: 'No autorizado.' }, { status: 401 });
   const db = conexion();
   if (!db) return NextResponse.json({ ok: false, error: 'El servidor no tiene configurada la conexión a Supabase.' }, { status: 500 });
-  const { data, error } = await db.from('sheet_cola').select('id,tipo,datos').is('enviado', null).lt('intentos', MAX_INTENTOS).order('id').limit(LOTE);
+  // Cada planilla pide lo suyo: ?destino=frentes → cargas de Proyectos NORMOV; sin destino → las de Planilla NORMOV 2026
+  const frentes = new URL(req.url).searchParams.get('destino') === 'frentes';
+  const base = db.from('sheet_cola').select('id,tipo,datos').is('enviado', null).lt('intentos', MAX_INTENTOS);
+  const { data, error } = await (frentes ? base.in('tipo', TIPOS_FRENTES) : base.not('tipo', 'in', `(${TIPOS_FRENTES.join(',')})`)).order('id').limit(LOTE);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, filas: data ?? [] });
 }

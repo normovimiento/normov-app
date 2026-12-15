@@ -107,6 +107,38 @@ export async function agregarViaje(v: ViajeInput): Promise<Resultado> {
   return error ? falla(error) : listo();
 }
 
+export interface ViajeFrenteInput { fecha: string; camionId: string; frenteId: string; /** qué se transporta (texto libre, opcional) */ material: string; cantidad: number; cantera: string; repetir?: number }
+
+/** Un viaje de un frente de obra: igual que el de un pedido, pero sin material cargado ni pedido al que sumar. */
+export async function agregarViajeFrente(v: ViajeFrenteInput): Promise<Resultado> {
+  const a = await permitido();
+  if (!a) return { error: SIN_PERMISO };
+  if (!FECHA.test(v.fecha) || !UUID.test(v.camionId) || !v.frenteId.trim()) return { error: 'Datos inválidos.' };
+  if (!(v.cantidad > 0)) return { error: 'La cantidad del viaje tiene que ser mayor a cero.' };
+  const veces = v.repetir ?? 1;
+  if (!Number.isInteger(veces) || veces < 1 || veces > MAX_REPETIR) return { error: `La cantidad de viajes tiene que ser un número entero de 1 a ${MAX_REPETIR}.` };
+  const supabase = await createClient();
+  const { data: cam, error: e1 } = await supabase.from('camiones').select('*').eq('id', v.camionId).maybeSingle();
+  if (e1) return falla(e1);
+  if (!cam) return { error: 'No se encontró el camión.' };
+  if (!cam.disponible) return { error: `El camión ${cam.patente} no está disponible.` };
+  if (v.cantidad > Number(cam.capacidad) + 0.001) return { error: `El camión ${cam.patente} carga como máximo ${cam.capacidad} m³ por viaje.` };
+  const { data: fr } = await supabase.from('frentes').select('id').eq('id', v.frenteId).maybeSingle();
+  if (!fr) return { error: 'No se encontró el frente de obra.' };
+
+  const { data: ult, error: e2 } = await supabase.from('plan_viajes').select('orden').eq('fecha', v.fecha).eq('camion_id', v.camionId).order('orden', { ascending: false }).limit(1);
+  if (e2) return falla(e2);
+  const primero = (ult?.[0]?.orden ?? 0) + 1;
+  const filas = Array.from({ length: veces }, (_, k) => ({
+    fecha: v.fecha, camion_id: v.camionId, orden: primero + k, frente_id: v.frenteId, cantidad: Math.round(v.cantidad * 100) / 100, autor: a.nombre || a.email,
+    ...(v.material.trim() ? { material_txt: v.material.trim().slice(0, 80) } : {}),
+    ...(v.cantera.trim() ? { cantera: v.cantera.trim().toUpperCase() } : {}),
+  }));
+  const { error } = await supabase.from('plan_viajes').insert(filas);
+  if (error) return /frente_id|plan_viajes_origen_check|null value/.test(error.message) ? { error: 'Falta correr la migración 0035_plan_frentes.sql en Supabase.' } : falla(error);
+  return listo();
+}
+
 /** Cambia el punto de retiro (cantera) de un viaje del itinerario. Vacío = sin definir. */
 export async function setCantera(id: string, cantera: string): Promise<Resultado> {
   if (!(await permitido())) return { error: SIN_PERMISO };
@@ -156,7 +188,7 @@ export async function copiarPlan(o: { desde: string; hasta: string; soloPendient
   if (!candidatos.length) return { error: o.soloPendientes ? 'No hay viajes pendientes en ese día.' : 'Ese día no tiene viajes para copiar.' };
 
   const [pedRes, camRes, destRes] = await Promise.all([
-    supabase.from('pedidos').select('id,segmento,estado').in('id', [...new Set(candidatos.map((v) => v.pedido_id as string))]),
+    supabase.from('pedidos').select('id,segmento,estado').in('id', [...new Set(candidatos.filter((v) => v.pedido_id).map((v) => v.pedido_id as string))]),
     supabase.from('camiones').select('*').in('id', [...new Set(candidatos.map((v) => v.camion_id as string))]),
     supabase.from('plan_viajes').select('camion_id,orden').eq('fecha', o.hasta),
   ]);
@@ -168,7 +200,9 @@ export async function copiarPlan(o: { desde: string; hasta: string; soloPendient
   for (const r of destRes.data ?? []) ultimo.set(r.camion_id as string, Math.max(ultimo.get(r.camion_id as string) ?? 0, r.orden as number));
 
   const validos = candidatos.filter((v) => {
-    if (!abiertos.has(v.pedido_id) || !camiones.has(v.camion_id)) return false;
+    if (!camiones.has(v.camion_id)) return false;
+    if (v.frente_id) return true; // el frente sigue existiendo mientras el viaje exista
+    if (!abiertos.has(v.pedido_id)) return false;
     return !(camiones.get(v.camion_id)?.solo_mayorista && abiertos.get(v.pedido_id) === 'minorista');
   });
   if (!validos.length) return { error: 'Ningún viaje se pudo copiar: sus pedidos ya no están abiertos o sus camiones no están disponibles.' };
@@ -178,6 +212,7 @@ export async function copiarPlan(o: { desde: string; hasta: string; soloPendient
     ultimo.set(v.camion_id, orden);
     return {
       fecha: o.hasta, camion_id: v.camion_id, orden, pedido_id: v.pedido_id, material_id: v.material_id, cantidad: v.cantidad, autor: a.nombre || a.email,
+      ...(v.frente_id ? { frente_id: v.frente_id, material_txt: v.material_txt } : {}),
       ...(v.cantera ? { cantera: v.cantera } : {}),
     };
   });

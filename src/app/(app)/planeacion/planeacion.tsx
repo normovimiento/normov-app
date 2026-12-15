@@ -7,13 +7,16 @@ import { fecha as fmtFecha, num2 } from '@/lib/format';
 import { addDays } from '@/lib/periodo';
 import { colorMaterial } from '@/lib/colores';
 import { Modal } from '@/components/modal';
-import { agregarViaje, copiarPlan, eliminarCamion, guardarCamion, marcarHecho, intercambiarViajes, quitarViaje, setCantera, setChoferDelDia, setDisponible, type Resultado } from './actions';
+import { pc } from '@/lib/frentes';
+import { agregarViaje, agregarViajeFrente, copiarPlan, eliminarCamion, guardarCamion, marcarHecho, intercambiarViajes, quitarViaje, setCantera, setChoferDelDia, setDisponible, type Resultado } from './actions';
 
 /** Minorista: viajes de hasta 12 m³. Mayorista: más de 12 m³. */
-export type Segmento = 'minorista' | 'mayorista';
+export type Segmento = 'minorista' | 'mayorista' | 'frente';
 
 export interface ViajePlan {
   segmento: Segmento;
+  /** Si es un viaje de un frente de obra (no tiene pedido) */
+  frenteId?: string;
   id: string; orden: number; pedidoId: string; materialId: string; material: string; unidad: string; cantidad: number; hecho: boolean;
   numeroPedido: number; cliente: string; obra: string | null;
   /** Punto de retiro ("Desde"); el destino ("Hasta") es el cliente / obra */
@@ -28,6 +31,8 @@ export interface CamionPlan {
 }
 export interface PedidoPlan {
   segmento: Segmento;
+  /** Si es un frente de obra planificado como si fuera un pedido */
+  frente?: { estado: string; pct: number | null; hecho: number | null; cant: number | null; unidad: string; planificado: number };
   id: string; numero: number; cliente: string; obra: string | null; prioridad: string; fechaEntrega: string | null;
   items: { materialId: string; material: string; unidad: string; pedido: number; entregado: number; planificado: number }[];
 }
@@ -113,7 +118,7 @@ export function Planeacion({ fecha, hoy, camiones, pedidos: todosPedidos, canter
           </span>
         )}
       </div>
-      <SegmentoTabs valor={seg} onChange={elegirSeg} contar={contar} />
+      <SegmentoTabs valor={seg} onChange={elegirSeg} contar={contar} conFrentes={todosPedidos.some((p) => p.segmento === 'frente') || camiones.some((c) => c.viajes.some((v) => v.segmento === 'frente'))} />
       {!segmentoListo && <div className="banner">Para separar los pedidos en Minorista y Mayorista falta correr <b>0018_segmentos_costos.sql</b> en Supabase. Mientras tanto todo aparece como minorista.</div>}
       {seg === 'minorista' && ocultos > 0 && <p className="note" style={{ marginTop: 0 }}>{ocultos} {ocultos === 1 ? 'camión no se muestra porque es' : 'camiones no se muestran porque son'} solo para viajes mayoristas.</p>}
       {msg && <div className={`banner ${msg.tipo === 'bad' ? 'err' : 'ok'}`} role="status">{msg.texto}</div>}
@@ -121,9 +126,33 @@ export function Planeacion({ fecha, hoy, camiones, pedidos: todosPedidos, canter
       <div className="plan-grid" aria-busy={pending}>
         {/* ───────── pedidos pendientes ───────── */}
         <section className="plan-pedidos" aria-label="Pedidos pendientes">
-          <h2 className="plan-h">Pedidos para entregar <span className="pill">{pedidos.length}</span></h2>
-          {!pedidos.length && <p className="muted">No hay pedidos {seg === 'minorista' ? 'minoristas ' : seg === 'mayorista' ? 'mayoristas ' : ''}pendientes.</p>}
+          <h2 className="plan-h">{seg === 'frente' ? 'Frentes de obra' : 'Pedidos para entregar'} <span className="pill">{pedidos.length}</span></h2>
+          {!pedidos.length && <p className="muted">{seg === 'frente' ? 'No hay frentes de obra activos.' : `No hay pedidos ${seg === 'minorista' ? 'minoristas ' : seg === 'mayorista' ? 'mayoristas ' : ''}pendientes.`}</p>}
           {pedidos.map((p) => {
+            if (p.frente) {
+              const fr = p.frente;
+              return (
+                <article key={p.id} className="kcard">
+                  <div className="kcard-top">
+                    <span className="pill info">Frente de obra</span>
+                    <span className="pill" style={{ marginLeft: 'auto' }}>{fr.estado}</span>
+                  </div>
+                  <div className="kcard-cli">{p.cliente}</div>
+                  {p.obra && <div className="muted" style={{ fontSize: 13 }}>{p.obra}</div>}
+                  <div className="muted" style={{ fontSize: 13, margin: '6px 0' }}>
+                    {fr.cant != null ? `Hecho ${num2(fr.hecho ?? 0)} de ${num2(fr.cant)} ${fr.unidad}` : 'Sin cantidad contratada'}
+                    {fr.planificado > 0 && <> · <b style={{ color: 'var(--bronze-ink)' }}>plan del día +{num2(fr.planificado)} m³</b></>}
+                  </div>
+                  <div className="kprog" title={`${pc(fr.pct)} de avance`}>
+                    <div className="pbar" role="img" aria-label={`${pc(fr.pct)} de avance`}><span className="hecho" style={{ width: `${Math.min(100, (fr.pct ?? 0) * 100)}%` }} /></div>
+                    <b>{pc(fr.pct)}</b>
+                  </div>
+                  {puedeCargar && (
+                    <div className="kacts"><button type="button" className="btn sm" onClick={() => setVentana({ tipo: 'asignar', pedidoId: p.id })} disabled={!disponibles.length}>Asignar a un camión</button></div>
+                  )}
+                </article>
+              );
+            }
             const pr = PRIORIDAD[p.prioridad] ?? PRIORIDAD.normal;
             const pedido = p.items.reduce((s, i) => s + i.pedido, 0);
             const hecho = p.items.reduce((s, i) => s + Math.min(i.entregado, i.pedido), 0);
@@ -200,9 +229,9 @@ export function Planeacion({ fecha, hoy, camiones, pedidos: todosPedidos, canter
                         <div className="plan-dest">
                           <Desde viaje={v} canteras={canteras} puedeCargar={puedeCargar} alError={(t) => setMsg({ tipo: 'bad', texto: t })} />
                           <div><span className="plan-lbl">Hasta</span><strong>{v.cliente}</strong>{v.obra && <span className="muted"> · {v.obra}</span>}</div>
-                          <div style={{ fontSize: 13 }}><span className="mdot" style={{ background: colorMaterial(v.material) }} />{v.material} · <strong>{num2(v.cantidad)} {u(v.unidad)}</strong> <span className="muted">· pedido #{v.numeroPedido}</span></div>
+                          <div style={{ fontSize: 13 }}><span className="mdot" style={{ background: colorMaterial(v.material) }} />{v.material} · <strong>{num2(v.cantidad)} {u(v.unidad)}</strong> <span className="muted">· {v.frenteId ? 'frente de obra' : `pedido #${v.numeroPedido}`}</span></div>
                           {v.cargado
-                            ? <span className="pill good" style={{ marginTop: 4 }} title="El remito ya está cargado y vinculado al pedido">Remito cargado</span>
+                            ? <span className="pill good" style={{ marginTop: 4 }} title="El remito ya está cargado y vinculado">Remito cargado</span>
                             : puedeCargarViaje && (
                               <Link className="btn sm" style={{ marginTop: 4 }} href={hrefCargarViaje(v, c, fecha)}
                                 title="Al guardar el viaje queda vinculado al pedido y marcado como hecho">Cargar viaje</Link>
@@ -212,7 +241,7 @@ export function Planeacion({ fecha, hoy, camiones, pedidos: todosPedidos, canter
                           <div className="plan-acc">
                             <button type="button" className="btn sm" title="Subir" aria-label="Subir" disabled={pending || n === 0} onClick={() => correr(() => intercambiarViajes(v.id, c.viajes[n - 1].id))}>↑</button>
                             <button type="button" className="btn sm" title="Bajar" aria-label="Bajar" disabled={pending || n === c.viajes.length - 1} onClick={() => correr(() => intercambiarViajes(v.id, c.viajes[n + 1].id))}>↓</button>
-                            <button type="button" className={`btn sm${v.hecho ? ' primary' : ''}`} title={v.hecho ? 'Marcar como no hecho' : 'Marcar como hecho'} aria-label="Hecho" disabled={pending} onClick={() => correr(() => marcarHecho(v.id, !v.hecho), v.hecho ? `Viaje desmarcado: se restaron ${num2(v.cantidad)} ${u(v.unidad)} de ${v.material} al pedido #${v.numeroPedido}.` : `Viaje hecho: ${num2(v.cantidad)} ${u(v.unidad)} de ${v.material} ya suman al pedido #${v.numeroPedido}.`)}>✓</button>
+                            <button type="button" className={`btn sm${v.hecho ? ' primary' : ''}`} title={v.hecho ? 'Marcar como no hecho' : 'Marcar como hecho'} aria-label="Hecho" disabled={pending} onClick={() => correr(() => marcarHecho(v.id, !v.hecho), v.frenteId ? undefined : v.hecho ? `Viaje desmarcado: se restaron ${num2(v.cantidad)} ${u(v.unidad)} de ${v.material} al pedido #${v.numeroPedido}.` : `Viaje hecho: ${num2(v.cantidad)} ${u(v.unidad)} de ${v.material} ya suman al pedido #${v.numeroPedido}.`)}>✓</button>
                             <button type="button" className="btn sm danger" title="Quitar del itinerario" aria-label="Quitar" disabled={pending} onClick={() => correr(() => quitarViaje(v.id))}>✕</button>
                           </div>
                         )}
@@ -339,12 +368,15 @@ function Asignar({ fecha, camiones, pedidos, canteras, inicial, onCerrar }: {
   const sugerida = (c?: CamionPlan, i?: typeof item) => (c && i ? Math.min(c.capacidad, Math.max(0, i.pedido - i.entregado - i.planificado)) || c.capacidad : 0);
   const [cantidad, setCantidad] = useState('');
   const [veces, setVeces] = useState('1');
+  const [materialTxt, setMaterialTxt] = useState('');
+  const esFrente = !!pedido?.frente;
 
   // Al elegir pedido: si tiene un solo material, queda elegido; la cantidad se sugiere con la capacidad del camión y lo que falta
   function elegirPedido(id: string) {
     setPedidoId(id);
     const p = pedidos.find((x) => x.id === id);
     if (p?.segmento === 'minorista' && camion?.soloMayorista) setCamionId(''); // el camión elegido no puede con este pedido
+    if (p?.frente) { setMaterialId(''); setMaterialTxt(''); setCantidad(camion ? String(camion.capacidad) : ''); return; }
     const m = p && p.items.length === 1 ? p.items[0].materialId : '';
     setMaterialId(m);
     setCantidad(m ? String(sugerida(camion, p?.items[0])) : '');
@@ -357,17 +389,20 @@ function Asignar({ fecha, camiones, pedidos, canteras, inicial, onCerrar }: {
     setCamionId(id);
     const c = camiones.find((x) => x.id === id);
     if (item && c) setCantidad(String(sugerida(c, item)));
+    else if (esFrente && c) setCantidad(String(c.capacidad));
   }
 
   function guardar() {
     setError(null);
     const n = parseFloat(cantidad.replace(',', '.'));
-    if (!camionId || !pedidoId || !materialId) { setError('Elegí el pedido, el material y el camión.'); return; }
+    if (!camionId || !pedidoId || (!materialId && !esFrente)) { setError(esFrente ? 'Elegí el frente y el camión.' : 'Elegí el pedido, el material y el camión.'); return; }
     if (!(n > 0)) { setError('Poné los m³ del viaje.'); return; }
     const k = Number(veces);
     if (!Number.isInteger(k) || k < 1 || k > 30) { setError('La cantidad de viajes tiene que ser un número entero de 1 a 30.'); return; }
     start(async () => {
-      const r = await agregarViaje({ fecha, camionId, pedidoId, materialId, cantidad: n, cantera, repetir: k });
+      const r = esFrente
+        ? await agregarViajeFrente({ fecha, camionId, frenteId: pedidoId, material: materialTxt, cantidad: n, cantera, repetir: k })
+        : await agregarViaje({ fecha, camionId, pedidoId, materialId, cantidad: n, cantera, repetir: k });
       if (r.error) setError(r.error); else onCerrar();
     });
   }
@@ -375,18 +410,24 @@ function Asignar({ fecha, camiones, pedidos, canteras, inicial, onCerrar }: {
   return (
     <Modal titulo={`Asignar viaje · ${fmtFecha(fecha)}`} onCerrar={onCerrar}>
       <div style={{ display: 'grid', gap: 10 }}>
-        <label className="fld">Pedido
+        <label className="fld">Pedido o frente de obra
           <select value={pedidoId} onChange={(e) => elegirPedido(e.target.value)}>
             <option value="">Elegí un pedido…</option>
-            {pedidos.map((p) => <option key={p.id} value={p.id}>#{p.numero} · {p.cliente}{p.obra ? ` / ${p.obra}` : ''}</option>)}
+            {pedidos.map((p) => <option key={p.id} value={p.id}>{p.frente ? 'Frente' : `#${p.numero}`} · {p.cliente}{p.obra ? ` / ${p.obra}` : ''}</option>)}
           </select>
         </label>
+        {esFrente ? (
+          <label className="fld">Material o detalle (opcional)
+            <input type="text" value={materialTxt} onChange={(e) => setMaterialTxt(e.target.value)} placeholder="Ej.: piedra 6-19" autoComplete="off" />
+          </label>
+        ) : (
         <label className="fld">Material
           <select value={materialId} onChange={(e) => elegirMaterial(e.target.value)} disabled={!pedido}>
             <option value="">Elegí el material…</option>
             {pedido?.items.map((i) => <option key={i.materialId} value={i.materialId}>{i.material} (falta {num2(Math.max(0, i.pedido - i.entregado))} {u(i.unidad)})</option>)}
           </select>
         </label>
+        )}
         <label className="fld">Camión
           <select value={camionId} onChange={(e) => elegirCamion(e.target.value)}>
             <option value="">Elegí un camión…</option>
