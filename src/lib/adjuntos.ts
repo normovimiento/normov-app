@@ -3,7 +3,7 @@
    El permiso lo controla la base: solo se puede subir a la carpeta de una sección en la que se puede cargar. */
 import { createClient } from '@/lib/supabase/browser';
 
-export type CarpetaAdjunto = 'viajes' | 'combustible' | 'proveedores' | 'cheques' | 'presupuestos';
+export type CarpetaAdjunto = 'viajes' | 'combustible' | 'proveedores' | 'cheques' | 'presupuestos' | 'frentes';
 const MAX_ORIGINAL = 15 * 1024 * 1024;
 const MAX_PDF = 5 * 1024 * 1024;
 
@@ -48,4 +48,25 @@ export async function subirAdjunto(file: File, carpeta: CarpetaAdjunto): Promise
 /** Si el registro no se pudo guardar después de subir el archivo, lo borra para no dejar basura. */
 export async function descartarAdjunto(ruta: string) {
   try { await createClient().storage.from('adjuntos').remove([ruta]); } catch { /* no es grave */ }
+}
+
+const MAX_ARCHIVO_FRENTE = 20 * 1024 * 1024;
+
+/** Archivos de un frente de obra (presupuesto, plan de trabajo, orden de compra, facturas, contratos…): cualquier tipo,
+ *  hasta 20 MB. Las fotos se achican igual que en el resto. Devuelve la ruta que se guarda en frente_archivos. */
+export async function subirArchivoFrente(file: File, carpetaFrente: string): Promise<string> {
+  if (file.size > MAX_ARCHIVO_FRENTE) throw new Error('El archivo es demasiado grande (máximo 20 MB).');
+  let blob: Blob = file, tipo = file.type || 'application/octet-stream';
+  let ext = (file.name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1] ?? 'bin').toLowerCase();
+  if (file.type.startsWith('image/') && file.size > 450 * 1024) {
+    try { blob = await achicar(file); ext = 'jpg'; tipo = 'image/jpeg'; } catch { /* se sube tal cual */ }
+  }
+  const ruta = `frentes/${carpetaFrente}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await createClient().storage.from('adjuntos').upload(ruta, blob, { contentType: tipo, upsert: false });
+  if (error) {
+    if (/row-level security|not authorized|unauthorized/i.test(error.message)) throw new Error('No tenés permiso para adjuntar archivos en Frentes de obra.');
+    if (/bucket not found/i.test(error.message)) throw new Error('Falta crear el almacenamiento de adjuntos: correr la migración 0006_cargar.sql en Supabase.');
+    throw new Error(`No se pudo subir el archivo: ${error.message}`);
+  }
+  return ruta;
 }

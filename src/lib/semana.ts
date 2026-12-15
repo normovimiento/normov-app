@@ -17,12 +17,12 @@ export function viernesDe(iso: string): string {
   return sumar(iso, -((dow + 2) % 7));
 }
 
-/** Semana a mostrar por defecto: la última que ya cerró (terminó el jueves anterior a hoy). Un viernes es la que terminó ayer. */
+/** Semana a mostrar por defecto: la que contiene a hoy (la que está en curso). */
 export function semanaPorDefecto(hoy: string): string {
-  return sumar(viernesDe(hoy), -7);
+  return viernesDe(hoy);
 }
 
-/** Lee ?semana=YYYY-MM-DD (cualquier día de la semana); sin parámetro, la última semana cerrada. */
+/** Lee ?semana=YYYY-MM-DD (cualquier día de la semana); sin parámetro, la semana de hoy. */
 export function semanaDe(param: string | undefined, hoy: string): Semana {
   const desde = param && ISO.test(param) && !Number.isNaN(Date.parse(param)) ? viernesDe(param) : semanaPorDefecto(hoy);
   const hasta = sumar(desde, 6);

@@ -226,7 +226,7 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
           <Link className="btn sm" href={link({ semana: sem.anterior })}>← Semana anterior</Link>
           <form action="/cobros-pagos" className="row" style={{ gap: 6 }}>
             <input type="hidden" name="tab" value={tab} />
-            <input type="date" name="semana" defaultValue={sem.desde} aria-label="Ir a la semana de esta fecha" />
+            <input type="date" name="semana" defaultValue={hoy >= sem.desde && hoy <= sem.hasta ? hoy : sem.desde} aria-label="Ir a la semana de esta fecha" />
             <button type="submit" className="btn sm">Ir</button>
           </form>
           <Link className="btn sm" href={link({ semana: sem.siguiente })}>Semana siguiente →</Link>

@@ -12,6 +12,7 @@ export const MODULOS = [
   { key: 'cheques', label: 'Cheques', ruta: '/cheques' },
   { key: 'caja', label: 'Caja diaria', ruta: '/caja' },
   { key: 'presupuestos', label: 'Presupuestos', ruta: '/presupuestos' },
+  { key: 'frentes', label: 'Frentes de obra', ruta: '/frentes' },
   { key: 'sistema', label: 'Estado del sistema', ruta: '/sistema' },
 ] as const;
 

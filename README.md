@@ -1,4 +1,4 @@
-# NORMOV · app de gestión
+﻿# NORMOV · app de gestión
 
 Sistema paralelo e independiente del artifact "NOR MOV Tablero". Next.js (App Router) + Supabase (Postgres, Auth).
 
@@ -17,6 +17,7 @@ Chofer → WhatsApp → Admin carga en Sheets → Apps Script (automático) → 
 | Migraciones 0002 (certificados atómicos), 0003 (clave de remito por fecha) | corridas en producción |
 | Migración 0004 (`sync_log`, pantalla Sistema) | **falta correr** si la pantalla Sistema avisa que falta la tabla; va ANTES que la 0005 |
 | Migración 0005 (permisos por usuario y por sección, pantalla Usuarios) | corrida |
+| Migraciones 0032 + 0033 (**Frentes de obra**: sección nueva con las obras de la planilla Proyectos NORMOV, su avance, equipos, cobros y pagos, y los archivos de cada una) + `sync-frentes.gs.js` | **nueva — falta correr**, en orden: 0032, después 0033 (van separadas), después publicar la app y recién ahí instalar el script en la planilla Proyectos NORMOV y crear el disparador de `sincronizarFrentes`. Después darle el permiso *Frentes de obra* a quien corresponda en Usuarios. Los datos se editan en la planilla (la app los muestra); lo que se adjunta desde la app son los archivos |
 | Migración 0031 (Cobros y pagos: **liberar deuda** anterior a una fecha, por cliente, por cantera o para todos; no borra nada y se puede deshacer) | **nueva — falta correr**, después de la 0029. Sin ella la sección anda igual y avisa que falta |
 | Migración 0029 (sección **Cobros y pagos**: semana viernes a jueves; certificar viajes al cliente y liquidar / pagar el costo de material a cada cantera, con los anotados tarde de semanas anteriores) | **nueva — falta correr**, después de la 0006 y la 0007. La pestaña "Cobrar a clientes" funciona sin ella; "Pagar a proveedores" avisa si falta. La compra y los pagos se copian a Cta Cte Proveedores de la planilla de Diego por la cola (0019) |
 | Migración 0020 (registro de certificados) + `sync-planilla.gs.js` y `app-a-planilla.gs.js` actualizados | **nueva — falta correr**, ANTES de actualizar los scripts. Trae REGISTRO CERTIFICADOS y CERT_ITEMS con su numeración (los armados en la app van desde 9001), con estados Pendiente / Aprobado / Cobro parcial / Pagado / Anulado. Aprobar, anular y cobrar desde la app vuelve a la planilla. No vuelven solos: anular un cobro (borrar la fila a mano en Cta Cte Clientes). Los cobros parciales cargados directo en la planilla no se ven como parciales en la app |
@@ -147,3 +148,4 @@ src/lib/sheets/importar.ts  las mismas subidas a Supabase, compartidas por el sc
 src/app/(app)/               pantallas protegidas
 src/middleware.ts            exige sesión en todo salvo /login
 ```
+

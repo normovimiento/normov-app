@@ -12,6 +12,7 @@ const ICO: Record<string, string> = {
   fuel: '<path d="M2.5 14V3a1 1 0 0 1 1-1H7a1 1 0 0 1 1 1v11M1.5 14h8M3 6h4"/><path d="M10 6.5h1.8a1 1 0 0 1 1 1V11a1 1 0 0 0 2 0V7L13 5"/>',
   cert: '<path d="M3.5 1.5h6l3 3v10h-9z"/><path d="M9.5 1.5v3h3M5.5 8h5M5.5 10.5h3.5"/>',
   presu: '<path d="M3.5 1.5h9v13h-9z"/><path d="M5.5 4.5h5M5.5 7h5M5.5 9.5h2.5"/><circle cx="10.5" cy="11.5" r="1.4"/>',
+  frente: '<path d="M2 14V7l3-2 3 2 3-2 3 2v7z"/><path d="M2 14h12M5 14v-3h2v3M10 9h2"/><path d="M11 5V2.5"/>',
   cli: '<circle cx="8" cy="5" r="2.6"/><path d="M2.8 14c0-2.7 2.3-4.4 5.2-4.4s5.2 1.7 5.2 4.4"/>',
   prov: '<path d="M2 5.5 8 2.5l6 3v5l-6 3-6-3z"/><path d="M2 5.5 8 8.5l6-3M8 8.5v6"/>',
   caja: '<rect x="1.5" y="4" width="13" height="8.5" rx="1.2"/><circle cx="8" cy="8.2" r="2"/><path d="M4 4V2.8h8V4"/>',
@@ -71,6 +72,9 @@ export function ShellClient({ pendientesCert, pendientesPedidos = 0, pendientesU
       { href: '/planeacion', label: 'Planeación', icon: 'plan' },
       { href: '/combustible', label: 'Combustible', icon: 'fuel' },
       { href: '/precios', label: 'Precios', icon: 'precio' },
+    ] },
+    { titulo: 'Obras', items: [
+      { href: '/frentes', label: 'Frentes de obra', icon: 'frente' },
     ] },
     { titulo: 'Certificados', items: [
       { href: '/certificados', label: 'Certificados', icon: 'cert', badge: pendientesCert || undefined },

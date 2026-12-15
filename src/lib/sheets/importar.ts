@@ -10,6 +10,7 @@ import {
   type Libro, type Unidad,
 } from './parsers';
 import { parseCertificados } from './certificados';
+import { parseFrentes } from '@/lib/frentes';
 import { hasher, hasherSinRemito, partesMov, partesCheque, partesCarga, partesSinRemito, filasHuerfanas } from './claves';
 import { planificarRemitos, type Existente } from './emparejar';
 import { fetchAll } from '@/lib/fetch-all';
@@ -308,4 +309,41 @@ export async function importarCombustible(libro: Libro, db: SupabaseClient): Pro
   if (frenado) return `${res.mensaje} No se borraron cargas viejas: sobraban demasiadas, revisar que la hoja Cargas esté completa.`;
   for (const part of chunk(borrar, 200)) ok(await db.from('cargas_combustible').delete().in('id', part), 'cargas_combustible (borrar)');
   return borrar.length ? `${res.mensaje} Borradas ${borrar.length} que ya no están en la planilla.` : res.mensaje;
+}
+
+// ───────────── frentes de obra (planilla "Proyectos NORMOV") ─────────────
+/** La planilla manda: cada sync deja las tablas iguales a ella. Se actualiza en el lugar (sin vaciar antes) para que
+ *  quien esté mirando la pantalla no vea la lista vacía, y después se borra lo que ya no está. Los archivos subidos
+ *  desde la app (frente_archivos) no se tocan, salvo los de un frente que desapareció de la planilla (se borran con él). */
+export async function importarFrentes(libro: Libro, db: SupabaseClient): Promise<string> {
+  const { frentes, filas } = parseFrentes(libro);
+  if (!frentes.length) return 'La hoja Proyectos no trae obras: no se tocó nada.';
+  await upsertar(db, 'frentes', frentes.map((f) => ({
+    id: f.id, nombre: f.nombre, estado: f.estado, rubro: f.rubro, cliente: f.cliente, datos: f, actualizado: new Date().toISOString(),
+  })), 'id');
+  await upsertar(db, 'frente_filas', filas as unknown as Fila[], 'frente_id,hoja,n');
+
+  // Lo que sobra: filas más allá de la última de cada (frente, hoja) y frentes que ya no están
+  const ultimo = new Map<string, number>();
+  for (const f of filas) ultimo.set(`${f.frente_id}|${f.hoja}`, Math.max(ultimo.get(`${f.frente_id}|${f.hoja}`) ?? -1, f.n));
+  const existentes = await fetchAll<{ frente_id: string; hoja: string; n: number }>((a, b) =>
+    db.from('frente_filas').select('frente_id,hoja,n').order('frente_id').order('hoja').order('n').range(a, b));
+  let borradas = 0;
+  const sobran = new Map<string, number[]>();
+  for (const e of existentes) {
+    if (e.n > (ultimo.get(`${e.frente_id}|${e.hoja}`) ?? -1)) {
+      const k = `${e.frente_id}|${e.hoja}`;
+      sobran.set(k, [...(sobran.get(k) ?? []), e.n]);
+    }
+  }
+  for (const [k, ns] of sobran) {
+    const [frente_id, hoja] = k.split('|');
+    for (const part of chunk(ns, 200)) ok(await db.from('frente_filas').delete().eq('frente_id', frente_id).eq('hoja', hoja).in('n', part), 'frente_filas (borrar)');
+    borradas += ns.length;
+  }
+  const vigentes = new Set(frentes.map((f) => f.id));
+  const actuales = await fetchAll<{ id: string }>((a, b) => db.from('frentes').select('id').order('id').range(a, b));
+  const quitar = actuales.map((x) => x.id).filter((id) => !vigentes.has(id));
+  for (const part of chunk(quitar, 100)) ok(await db.from('frentes').delete().in('id', part), 'frentes (borrar)');
+  return `Frentes: ${frentes.length}, filas de detalle: ${filas.length}${borradas ? `, ${borradas} filas viejas borradas` : ''}${quitar.length ? `, ${quitar.length} frentes que ya no están` : ''}.`;
 }

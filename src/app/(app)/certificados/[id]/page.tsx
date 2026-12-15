@@ -11,7 +11,7 @@ import { SinAcceso } from '@/components/sin-acceso';
 
 export const dynamic = 'force-dynamic';
 
-interface Item { id: string; remito_numero: string; fecha: string; cantidad: number; precio: number; total: number; origen: string }
+interface Item { id: string; remito_numero: string; fecha: string; cantidad: number; precio: number; total: number; origen: string; remitos?: { materiales: { nombre: string } | null } | null }
 interface Cert {
   numero: number; desde: string; hasta: string; emision: string; unidad: string; estado: EstadoBase; total: number;
   clientes: { razon_social: string } | null; certificado_items: Item[];
@@ -26,7 +26,7 @@ export default async function VerCertificado({ params }: { params: Promise<{ id:
   if (!acceso?.puedeVer('certificados')) return <SinAcceso seccion="Certificados" />;
   const { id } = await params;
   const supabase = await createClient();
-  const base = 'numero,desde,hasta,emision,unidad,estado,total,clientes(razon_social),certificado_items(id,remito_numero,fecha,cantidad,precio,total,origen)';
+  const base = 'numero,desde,hasta,emision,unidad,estado,total,clientes(razon_social),certificado_items(id,remito_numero,fecha,cantidad,precio,total,origen,remitos(materiales(nombre)))';
   const leer = (columnas: string) => supabase.from('certificados').select(columnas).eq('id', id).maybeSingle();
   let res = await leer(`${base},origen,obra,iva,adicionales,fecha_aprobacion,fecha_pago,forma_pago,observaciones`);
   const falta0020 = !!res.error && /column/.test(res.error.message);
@@ -87,16 +87,16 @@ export default async function VerCertificado({ params }: { params: Promise<{ id:
           <div><span className="muted" style={{ fontSize: 11, textTransform: 'uppercase' }}>Unidad</span><br /><strong>{UNIDAD[c.unidad]}</strong></div>
         </div>
         <table>
-          <thead><tr><th>Fecha</th><th>N° remito</th><th className="r">Cantidad</th><th className="r">Precio unitario</th><th className="r">Total</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>N° remito</th><th>Material</th><th className="r">Cantidad ({UNIDAD[c.unidad] ?? c.unidad})</th><th className="r">Precio unitario</th><th className="r">Total</th></tr></thead>
           <tbody>
             {items.map((i) => (
-              <tr key={i.id}><td>{fecha(i.fecha)}</td><td>{remito(i.remito_numero)}</td><td className="r">{num2(i.cantidad)}</td><td className="r">{money(i.precio)}</td><td className="r">{money(i.total)}</td></tr>
+              <tr key={i.id}><td>{fecha(i.fecha)}</td><td>{remito(i.remito_numero)}</td><td>{i.remitos?.materiales?.nombre ?? '—'}</td><td className="r">{num2(i.cantidad)} {UNIDAD[c.unidad] ?? ''}</td><td className="r">{money(i.precio)}</td><td className="r">{money(i.total)}</td></tr>
             ))}
-            <tr style={{ fontWeight: 700, borderTop: '2px solid var(--ink)' }}><td colSpan={2}>{items.length} remitos</td><td className="r">{num2(cant)}</td><td /><td className="r">{money(sumaItems)}</td></tr>
+            <tr style={{ fontWeight: 700, borderTop: '2px solid var(--ink)' }}><td colSpan={3}>{items.length} remitos</td><td className="r">{num2(cant)} {UNIDAD[c.unidad] ?? ''}</td><td /><td className="r">{money(sumaItems)}</td></tr>
             {/* los certificados de la planilla pueden llevar IVA y conceptos adicionales: manda el total del certificado */}
-            {adicionales !== 0 && <tr><td colSpan={4} className="r">Adicionales</td><td className="r">{money(adicionales)}</td></tr>}
-            {iva !== 0 && <tr><td colSpan={4} className="r">IVA</td><td className="r">{money(iva)}</td></tr>}
-            {Math.abs(c.total - sumaItems) > 0.5 && <tr style={{ fontWeight: 700 }}><td colSpan={4} className="r">Total del certificado</td><td className="r">{money(c.total)}</td></tr>}
+            {adicionales !== 0 && <tr><td colSpan={5} className="r">Adicionales</td><td className="r">{money(adicionales)}</td></tr>}
+            {iva !== 0 && <tr><td colSpan={5} className="r">IVA</td><td className="r">{money(iva)}</td></tr>}
+            {Math.abs(c.total - sumaItems) > 0.5 && <tr style={{ fontWeight: 700 }}><td colSpan={5} className="r">Total del certificado</td><td className="r">{money(c.total)}</td></tr>}
           </tbody>
         </table>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, marginTop: 40 }}>

@@ -4,13 +4,13 @@
 import { NextResponse } from 'next/server';
 import { gunzipSync } from 'node:zlib';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { importarPlanilla, importarDiego, importarCombustible } from '@/lib/sheets/importar';
+import { importarPlanilla, importarDiego, importarCombustible, importarFrentes } from '@/lib/sheets/importar';
 import type { Libro } from '@/lib/sheets/parsers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const IMPORTADORES = { planilla: importarPlanilla, diego: importarDiego, comb: importarCombustible } as const;
+const IMPORTADORES = { planilla: importarPlanilla, diego: importarDiego, comb: importarCombustible, frentes: importarFrentes } as const;
 type Archivo = keyof typeof IMPORTADORES;
 
 function autorizado(req: Request): boolean {

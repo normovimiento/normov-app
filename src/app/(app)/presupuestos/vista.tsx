@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { money, num2, fecha as fmtFecha } from '@/lib/format';
 import { subirAdjunto, descartarAdjunto } from '@/lib/adjuntos';
 import { DATOS_FISCALES } from '@/lib/empresa';
@@ -54,7 +54,9 @@ const puedeCompartirArchivos = () =>
 function BotonesPdf({ p, chico = false }: { p: Presu; chico?: boolean }) {
   const [ocupado, setOcupado] = useState<'pdf' | 'share' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const compartible = useMemo(puedeCompartirArchivos, []);
+  // Depende de `navigator`: se mira recién al montar para que el HTML del servidor y el primer render coincidan.
+  const [compartible, setCompartible] = useState(false);
+  useEffect(() => setCompartible(puedeCompartirArchivos()), []);
 
   async function bajar() {
     setOcupado('pdf'); setError(null);

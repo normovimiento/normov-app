@@ -7,8 +7,8 @@ export const dynamic = 'force-dynamic';
 
 interface LogRow { id: number; archivo: string; ok: boolean; resumen: string | null; error: string | null; creado: string }
 
-const NOMBRE: Record<string, string> = { planilla: 'Planilla NORMOV 2026', diego: 'NORMOV Diego 2026', comb: 'Planilla Combustible' };
-const ARCHIVOS = ['planilla', 'diego', 'comb'];
+const NOMBRE: Record<string, string> = { planilla: 'Planilla NORMOV 2026', diego: 'NORMOV Diego 2026', comb: 'Planilla Combustible', frentes: 'Proyectos NORMOV (frentes)' };
+const ARCHIVOS = ['planilla', 'diego', 'comb', 'frentes'];
 const ATRASO_MIN = 90; // el disparador corre cada 15-30 min: si pasó más que esto, algo dejó de andar
 
 export default async function Sistema() {
