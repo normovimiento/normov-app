@@ -87,6 +87,7 @@ export function ShellClient({ pendientesCert, pendientesPedidos = 0, pendientesU
     { titulo: 'Finanzas', items: [
       { href: '/cobros-pagos', label: 'Cobros y pagos', icon: 'semana' },
       { href: '/caja', label: 'Caja diaria', icon: 'caja' },
+      { href: '/viernes', label: 'Viernes', icon: 'semana' },
       { href: '/personal', label: 'Personal', icon: 'usuarios' },
       { href: '/cheques', label: 'Cheques', icon: 'chq' },
       { href: '/rentabilidad', label: 'Rentabilidad', icon: 'cf' },

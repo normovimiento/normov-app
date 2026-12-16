@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Modal } from '@/components/modal';
 import { money, fecha as fmt } from '@/lib/format';
 import { totalItems, neto, saldo, sumarDias, proponer, deudaAdelantos, historiaAdelantos, avisosRecargo, fechaDeLinea, diasDeSemana, DIAS, precioVigente, conPrecios, conRecargo, type Item, type Tarifa, type Empleado, type Liquidacion, type Adelanto } from '@/lib/personal';
-import { guardarEmpleado, guardarLiquidacion, copiarSemana, registrarPago, cargarAdelanto, quitarAdelanto, guardarTarifa, marcarControlado, dejarEnCero, type Res } from './actions';
+import { guardarEmpleado, guardarLiquidacion, copiarSemana, registrarPago, cargarAdelanto, quitarAdelanto, guardarTarifa, marcarControlado, controlarTodos, dejarEnCero, precargarViajes, ceroVariables, type Res } from './actions';
 
 const MEDIOS = ['Efectivo', 'Transferencia', 'Depósito', 'Cheque'];
 const num = (s: string) => { const n = Number(s.replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
@@ -118,10 +118,18 @@ export function Personal({ viernes, hoy, empleados, liqs, adelantos, tarifas }: 
             <Link className="btn sm" href={`/personal?viernes=${sumarDias(viernes, 7)}`} aria-label="Viernes siguiente">›</Link>
             <span className="note" style={{ margin: 0 }}>A pagar {money(aPagar)} · pagado {money(pagado)} · falta <b>{money(falta)}</b></span>
             <button type="button" className="btn primary" style={{ marginLeft: 'auto' }} disabled={pending || !empleados.length} onClick={() => correr(() => copiarSemana(viernes))}>Copiar semana anterior</button>
+            <button type="button" className="btn" disabled={pending || !empleados.length} title="Trae de los remitos la cantidad de viajes de cada chofer, día por día"
+              onClick={() => { if (confirm('Se reemplazan las líneas de viajes de este viernes con lo que dicen los remitos (lo controlado o pagado no se toca). ¿Seguir?')) correr(() => precargarViajes(viernes)); }}>Precargar viajes</button>
+            <button type="button" className="btn" disabled={pending || !semana.length} title="Deja en 0 viajes, horas y extras de todos; el semanal queda"
+              onClick={() => { if (confirm('¿Poner en 0 los viajes, horas y extras de todos este viernes? El semanal queda y lo controlado o pagado no se toca.')) correr(() => ceroVariables(viernes)); }}>Variables en 0</button>
           </div>
           {semana.length > 0 && (
             <div className={`banner${todoControlado ? ' ok' : ''}`} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span><b>{todoControlado ? 'Todo controlado: ya podés armar los pagos.' : `Controlados ${controlados} de ${semana.length}.`}</b>{sinCargar > 0 && ` Hay ${sinCargar} sin cargar este viernes.`}</span>
+              {!todoControlado && (
+                <button type="button" className="btn sm" style={{ marginLeft: 'auto' }} disabled={pending}
+                  onClick={() => { if (confirm(`¿Marcar como controlados los ${semana.length - controlados} que faltan?`)) correr(() => controlarTodos(viernes)); }}>✓ Marcar todos como controlados</button>
+              )}
               {todoControlado && <Link className="btn sm primary" style={{ marginLeft: 'auto' }} href={`/personal/imprimir?viernes=${viernes}`}>Hoja para imprimir (PDF)</Link>}
             </div>
           )}

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { sinPagoACantera } from '@/lib/viernes';
 import { createClient } from '@/lib/supabase/server';
 import { fetchAll } from '@/lib/fetch-all';
 import { getAcceso } from '@/lib/permisos';
@@ -153,7 +154,7 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
       if (/liquidacion|schema cache|does not exist/i.test(m)) falta0029 = true; else error = m;
     }
 
-    const libres = viajes.filter((v) => !liquidados.has(v.id) && !liberado(v.cantera || '(sin cantera)', v.fecha));
+    const libres = viajes.filter((v) => !sinPagoACantera(v.cantera, v.materiales?.nombre) && !liquidados.has(v.id) && !liberado(v.cantera || '(sin cantera)', v.fecha));
     const filas: ViajePago[] = libres.filter((v) => Number(v.costo) > 0).map((v) => ({
       id: v.id, numero: v.numero, fecha: v.fecha, cantera: v.cantera || '(sin cantera)', cliente: v.clientes?.razon_social ?? null,
       material: v.materiales?.nombre ?? null, unidad: v.materiales?.unidad ?? 'm3', cantidad: Number(v.cantidad), costo: Number(v.costo), camion: v.camion,
@@ -163,7 +164,7 @@ export default async function CobrosPagos({ searchParams }: { searchParams: Prom
     // Viajes de la semana con costo por cantera (liquidados o no), para la vista previa de la lista
     const semanaPorCantera: Record<string, number> = {};
     for (const v of viajes) {
-      if (!enSemana(v.fecha) || !(Number(v.costo) > 0)) continue;
+      if (!enSemana(v.fecha) || !(Number(v.costo) > 0) || sinPagoACantera(v.cantera, v.materiales?.nombre)) continue;
       const k = v.cantera || '(sin cantera)';
       semanaPorCantera[k] = (semanaPorCantera[k] ?? 0) + 1;
     }

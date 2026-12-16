@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { totalItems, saldo, viernesDePago, proponer, deudaAdelantos, precioVigente, conRecargo, historiaAdelantos, avisosRecargo, fechaDeLinea } from './personal';
+import { totalItems, saldo, viernesDePago, proponer, deudaAdelantos, precioVigente, conRecargo, historiaAdelantos, avisosRecargo, fechaDeLinea, portes, lineasDeViajes, choferDeEmpleado, esLineaDeViaje, esDeOtraEmpresa } from './personal';
 
 test('total, saldo y día de pago', () => {
   assert.equal(totalItems([{ concepto: 'Horas', cantidad: 10, precio: 7828 }, { concepto: 'Sábado extra', cantidad: 7, precio: 15656 }]), 187872);
@@ -56,4 +56,25 @@ test('fechas de la semana y aviso de sábado o feriado pagado distinto', () => {
   assert.deepEqual(avisos, [{ fecha: '2026-12-12', con: ['A'], sin: ['B'] }]);
   const copiada = proponer({ semanal: 0, conceptos: [] }, { items: [linea('2026-12-12', 1.5)] }, [], '2026-12-25');
   assert.deepEqual([copiada[0].fecha, copiada[0].precio], ['2026-12-19', 100]);
+});
+
+test('precarga de viajes: camión, chofer, sábado y ceniza', () => {
+  const tar = (id: string, nombre: string, precio: number) => ({ id, nombre, activo: true, orden: 1, precios: [{ desde: '2026-01-01', precio }] });
+  const tarifas = [tar('c', 'Viaje chico', 10000), tar('t', 'Viaje Tatú', 13000), tar('b', 'Viaje batea', 15000), tar('h', 'Hora oficial', 6697)];
+  const v = (fecha: string, camion: string, cantidad: number, material = 'BASE') => ({ fecha, chofer: 'JUAN', camion, cantidad, material });
+  const todos = [v('2026-12-12', 'GQA834', 20), v('2026-12-12', 'GQA 834', 20), v('2026-12-14', 'GQA834', 14), v('2026-12-14', 'SDB668', 6), v('2026-12-14', 'GQA834', 14, 'CENIZA')];
+  const p = portes(todos);
+  const l = lineasDeViajes(todos.filter((x) => x.material !== 'CENIZA'), p, tarifas, '2026-12-18');
+  assert.deepEqual(l.map((i) => [i.fecha, i.tarifa, i.cantidad, i.precio]), [['2026-12-12', 'b', 2, 22500], ['2026-12-14', 'b', 1, 15000], ['2026-12-14', 'c', 1, 10000]]);
+  const finde = lineasDeViajes([v('2026-12-12', 'SDB668', 6), v('2026-12-13', 'SDB668', 6)], p, tarifas, '2026-12-18');
+  assert.deepEqual(finde.map((i) => i.precio), [15000, 20000]);
+  const esp = [...tarifas, tar('a', 'Viaje Trancas Lules', 90000), tar('f', 'Viaje Tafí del Valle', 90000)];
+  const otros = lineasDeViajes([v('2026-12-15', 'GQA834', 32, 'ASFALTO'), { ...v('2026-12-15', 'GQA834', 20), destino: 'FRIAS SILVA TAFÍ DEL VALLE FS' }], p, esp, '2026-12-18');
+  assert.deepEqual(otros.map((i) => [i.tarifa, i.precio]), [['a', 90000], ['f', 90000]]);
+  assert.ok(esLineaDeViaje({ concepto: 'Asfalto sábado' }, tarifas));
+  assert.ok(esDeOtraEmpresa({ camion: 'Kran' }) && !esDeOtraEmpresa({ camion: 'DIH724' }));
+  assert.equal(portes(todos, [{ patente: 'gqa834', capacidad: 12 }]).get('GQA834'), 'TATU');
+  const nombres = choferDeEmpleado([{ id: '1', nombre: 'JUAN GONZALES' }, { id: '2', nombre: 'PETI' }, { id: '3', nombre: 'PETI MAYOR' }]);
+  assert.deepEqual([nombres.get('JUAN'), nombres.get('PETI'), nombres.get('PETI MAYOR')], ['1', '2', '3']);
+  assert.ok(esLineaDeViaje({ concepto: 'Bateas jueves' }, tarifas) && !esLineaDeViaje({ concepto: 'Hora limpieza batea' }, tarifas));
 });

@@ -119,3 +119,68 @@ export function historiaAdelantos(empleadoId: string, viernes: string, adelantos
   const debia = r2(Math.max(dado - antes, descontado));
   return { debia, descontado, debe: r2(debia - descontado) };
 }
+
+/* ── Precarga de viajes desde los remitos ─────────────────────────────── */
+export interface ViajeRemito { fecha: string; chofer: string | null; camion: string | null; cantidad: number; material: string | null; /** cliente y obra */ destino?: string | null }
+export type Porte = 'CHICO' | 'TATU' | 'BATEA';
+
+const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
+const patente = (x: string) => norm(x).replace(/[^A-Z0-9]/g, '');
+
+/** La ceniza del ingenio no se paga por viaje (va por horas). */
+export const sePagaPorViaje = (v: Pick<ViajeRemito, 'material'>) => !/CENIZA/.test(norm(v.material ?? ''));
+const esAsfalto = (v: Pick<ViajeRemito, 'material'>) => /ASFALTO/.test(norm(v.material ?? ''));
+
+/** Qué es cada camión: por su capacidad si está en Planeación y, si no, por lo que suele cargar (mediana de sus viajes). */
+export function portes(viajes: ViajeRemito[], camiones: { patente: string; capacidad: number }[] = []): Map<string, Porte> {
+  const de = (m3: number): Porte => (m3 <= 8 ? 'CHICO' : m3 <= 15 ? 'TATU' : 'BATEA');
+  const cargas = new Map<string, number[]>();
+  for (const v of viajes) {
+    if (!v.camion || !(v.cantidad > 0) || !sePagaPorViaje(v) || esAsfalto(v)) continue;
+    const k = patente(v.camion);
+    cargas.set(k, [...(cargas.get(k) ?? []), v.cantidad]);
+  }
+  const res = new Map<string, Porte>();
+  for (const [k, xs] of cargas) res.set(k, de([...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]));
+  for (const c of camiones) res.set(patente(c.patente), de(c.capacidad));
+  return res;
+}
+
+/** El nombre de chofer de los remitos que corresponde a cada empleado: el nombre completo o, si no se repite, el de pila. */
+export function choferDeEmpleado(empleados: { id: string; nombre: string }[]): Map<string, string> {
+  const res = new Map<string, string>();
+  const pila = (n: string) => norm(n).split(' ')[0];
+  for (const e of empleados) {
+    res.set(norm(e.nombre), e.id);
+    if (empleados.filter((x) => pila(x.nombre) === pila(e.nombre)).length === 1) res.set(pila(e.nombre), e.id);
+  }
+  return res;
+}
+export const claveChofer = norm;
+
+/** ¿La línea es de viajes? (una unidad "Viaje…" o, en lo cargado a mano, un detalle que empieza con Viaje o Batea). */
+export function esLineaDeViaje(i: Pick<Item, 'concepto' | 'tarifa'>, tarifas: Tarifa[]): boolean {
+  const t = i.tarifa ? tarifas.find((x) => x.id === i.tarifa) : undefined;
+  return t ? /^VIAJE/.test(norm(t.nombre)) : /^(VIAJE|BATEA|ASFALTO)/.test(norm(i.concepto));
+}
+
+/** Los viajes en el camión KRAN son de otra empresa, aunque el chofer se llame como un empleado. */
+export const esDeOtraEmpresa = (v: Pick<ViajeRemito, 'camion'>) => patente(v.camion ?? '') === 'KRAN';
+
+/** Una línea por día y unidad con la cantidad de viajes. El sábado va con +50 % y el domingo con +100 %. */
+export function lineasDeViajes(viajes: ViajeRemito[], porte: Map<string, Porte>, tarifas: Tarifa[], viernes: string): Item[] {
+  const unidad = (clave: string) => tarifas.find((t) => /^VIAJE/.test(norm(t.nombre)) && norm(t.nombre).includes(clave));
+  const m = new Map<string, Item>();
+  for (const v of [...viajes].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+    const p = porte.get(patente(v.camion ?? '')) ?? (v.cantidad <= 8 ? 'CHICO' : v.cantidad <= 15 ? 'TATU' : 'BATEA');
+    // asfalto y Tafí del Valle tienen precio propio, sea cual sea el camión
+    const t = unidad(esAsfalto(v) ? 'TRANCAS' : /TAFI/.test(norm(v.destino ?? '')) ? 'TAFI' : p);
+    if (!t) continue;
+    const k = `${v.fecha}|${t.id}`;
+    const ya = m.get(k);
+    if (ya) { ya.cantidad++; continue; }
+    const factor = diaDe(v.fecha) === 6 ? 1.5 : diaDe(v.fecha) === 0 ? 2 : 1;
+    m.set(k, { concepto: t.nombre, cantidad: 1, precio: r2(precioVigente(t, viernes) * factor), tarifa: t.id, factor, fecha: v.fecha });
+  }
+  return [...m.values()];
+}

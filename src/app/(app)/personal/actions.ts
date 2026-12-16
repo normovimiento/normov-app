@@ -3,7 +3,8 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso } from '@/lib/permisos';
 import { hoyAR } from '@/lib/periodo';
-import { proponer, totalItems, neto, sumarDias, type Item, type Empleado, type Liquidacion, type Concepto, type Tarifa } from '@/lib/personal';
+import { fetchAll } from '@/lib/fetch-all';
+import { SEMANAL, proponer, totalItems, neto, sumarDias, diasDeSemana, portes, lineasDeViajes, choferDeEmpleado, claveChofer, esLineaDeViaje, sePagaPorViaje, esDeOtraEmpresa, type ViajeRemito, type Item, type Empleado, type Liquidacion, type Concepto, type Tarifa } from '@/lib/personal';
 
 export type Res = { error: string | null; mensaje?: string };
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -149,4 +150,106 @@ export async function dejarEnCero(id: string): Promise<Res> {
   const items = (data.items as Item[]).map((i) => ({ ...i, cantidad: 0 }));
   const { error } = await db.from('liquidaciones').update({ items, total: 0, adelanto_desc: 0, nota: null, controlado: false, autor: a.nombre }).eq('id', id);
   return error ? falla(error.message) : listo();
+}
+
+/** Marca como revisado todo lo cargado de ese viernes. */
+export async function controlarTodos(viernes: string): Promise<Res> {
+  if (!(await admin())) return NO;
+  if (!FECHA.test(viernes)) return { error: 'Datos inválidos.' };
+  const db = await createClient();
+  const { error } = await db.from('liquidaciones').update({ controlado: true }).eq('viernes', viernes);
+  return error ? falla(error.message) : listo();
+}
+
+/** Llena las líneas de viajes de ese viernes con los remitos de cada chofer. No toca lo controlado ni lo pagado. */
+export async function precargarViajes(viernes: string): Promise<Res> {
+  const a = await admin();
+  if (!a) return NO;
+  if (!FECHA.test(viernes)) return { error: 'Fecha inválida.' };
+  const db = await createClient();
+  const dias = diasDeSemana(viernes);
+  type Remito = { fecha: string; chofer: string | null; camion: string | null; cantidad: number; materiales: { nombre: string } | null; clientes: { razon_social: string } | null; obras: { nombre: string } | null };
+  const [emp, liq, tar, cam, rem] = await Promise.all([
+    db.from('empleados').select('*').eq('activo', true),
+    db.from('liquidaciones').select('*').lte('viernes', viernes).gte('viernes', sumarDias(viernes, -56)).order('viernes', { ascending: false }),
+    db.from('tarifas').select('*, precios:tarifa_precios(desde,precio)'),
+    db.from('camiones').select('patente,capacidad'),
+    fetchAll<Remito>((d, h) => db.from('remitos').select('fecha,chofer,camion,cantidad,materiales(nombre),clientes(razon_social),obras(nombre)')
+      .gte('fecha', sumarDias(viernes, -35)).lte('fecha', dias[6]).order('fecha').order('id').range(d, h)).catch((e: Error) => e),
+  ]);
+  if (emp.error) return falla(emp.error.message);
+  if (liq.error) return falla(liq.error.message);
+  if (tar.error) return { error: 'Falta correr la migración 0038_personal_unidades.sql en Supabase.' };
+  if (rem instanceof Error) return { error: rem.message };
+  const tarifas = (tar.data as Tarifa[]).map((t) => ({ ...t, precios: t.precios.map((p) => ({ desde: p.desde, precio: Number(p.precio) })) }));
+  const viajes: ViajeRemito[] = rem.map((r) => ({ fecha: r.fecha, chofer: r.chofer, camion: r.camion, cantidad: Number(r.cantidad), material: r.materiales?.nombre ?? null, destino: `${r.clientes?.razon_social ?? ''} ${r.obras?.nombre ?? ''}` }));
+  if (['TRANCAS', 'TAF'].some((k) => !tarifas.some((t) => t.nombre.toUpperCase().includes(k)))) return { error: 'Falta correr la migración 0041_personal_viajes_especiales.sql en Supabase (unidades de Trancas–Lules y Tafí del Valle).' };
+  const porte = portes(viajes, (cam.data ?? []).map((c) => ({ patente: c.patente as string, capacidad: Number(c.capacidad) })));
+  const deLaSemana = viajes.filter((v) => dias.includes(v.fecha));
+  if (!deLaSemana.length) return { error: 'No hay viajes cargados en la app entre el viernes anterior y el jueves.' };
+
+  const empleados = emp.data as Empleado[];
+  const quien = choferDeEmpleado(empleados);
+  const suyos = new Map<string, ViajeRemito[]>();
+  const sinEmpleado = new Map<string, number>();
+  let fuera = 0;
+  for (const v of deLaSemana) {
+    if (esDeOtraEmpresa(v)) continue;
+    const id = v.chofer ? quien.get(claveChofer(v.chofer)) : undefined;
+    if (!id) { const k = v.chofer?.trim().toUpperCase() || 'sin chofer'; sinEmpleado.set(k, (sinEmpleado.get(k) ?? 0) + 1); continue; }
+    if (!sePagaPorViaje(v)) { fuera++; continue; }
+    suyos.set(id, [...(suyos.get(id) ?? []), v]);
+  }
+
+  const previas = liq.data as Liquidacion[];
+  const filas: object[] = [];
+  const hechos: string[] = [], porHoras: string[] = [], cerrados: string[] = [];
+  for (const e of empleados) {
+    const vs = suyos.get(e.id);
+    if (!vs) continue;
+    const esta = previas.find((l) => l.empleado_id === e.id && l.viernes === viernes);
+    const anterior = previas.find((l) => l.empleado_id === e.id && l.viernes < viernes);
+    // solo a quienes cobran por viaje: los que van por horas no suman viajes
+    const porViaje = [...e.conceptos, ...(esta?.items ?? []), ...(anterior?.items ?? [])].some((i) => esLineaDeViaje(i, tarifas));
+    if (!porViaje) { porHoras.push(e.nombre); continue; }
+    if (esta && (esta.controlado || Number(esta.pagado) > 0)) { cerrados.push(e.nombre); continue; }
+    const base = esta?.items ?? proponer({ semanal: Number(e.semanal), conceptos: e.conceptos }, undefined, tarifas, viernes);
+    const nuevas = lineasDeViajes(vs, porte, tarifas, viernes);
+    const items = [...base.filter((i) => !esLineaDeViaje(i, tarifas)), ...nuevas];
+    const total = Math.max(0, totalItems(items));
+    filas.push({ empleado_id: e.id, viernes, items, total, adelanto_desc: Math.min(Number(esta?.adelanto_desc ?? 0), total), nota: esta?.nota ?? null, autor: a.nombre, controlado: false });
+    hechos.push(`${e.nombre} ${nuevas.reduce((s, i) => s + i.cantidad, 0)}`);
+  }
+  if (filas.length) {
+    const { error } = await db.from('liquidaciones').upsert(filas, { onConflict: 'empleado_id,viernes' });
+    if (error) return falla(error.message);
+  }
+  const partes = [
+    hechos.length ? `Viajes precargados: ${hechos.join(', ')}.` : 'No se precargó ningún viaje.',
+    cerrados.length && `Sin tocar por estar controlados o pagados: ${cerrados.join(', ')}.`,
+    porHoras.length && `Tienen viajes pero cobran por horas: ${porHoras.join(', ')}.`,
+    sinEmpleado.size && `Choferes que no son un empleado: ${[...sinEmpleado].map(([k, n]) => `${k} (${n})`).join(', ')}.`,
+    fuera && `${fuera} viajes de ceniza no se contaron.`,
+  ];
+  return listo(partes.filter(Boolean).join(' '));
+}
+
+/** Pone en 0 los viajes, horas y extras de todos ese viernes. El semanal queda; lo controlado o pagado no se toca. */
+export async function ceroVariables(viernes: string): Promise<Res> {
+  const a = await admin();
+  if (!a) return NO;
+  if (!FECHA.test(viernes)) return { error: 'Fecha inválida.' };
+  const db = await createClient();
+  const { data, error: e1 } = await db.from('liquidaciones').select('*').eq('viernes', viernes);
+  if (e1) return falla(e1.message);
+  const todas = data as Liquidacion[];
+  const filas = todas.filter((l) => !l.controlado && !(Number(l.pagado) > 0)).map((l) => {
+    const items = l.items.map((i) => (i.concepto === SEMANAL ? i : { ...i, cantidad: 0 }));
+    const total = Math.max(0, totalItems(items));
+    return { empleado_id: l.empleado_id, viernes, items, total, adelanto_desc: Math.min(Number(l.adelanto_desc), total), nota: l.nota, autor: a.nombre, controlado: false };
+  });
+  if (!filas.length) return { error: todas.length ? 'Todo lo de este viernes está controlado o pagado: no se cambió nada.' : 'Todavía no hay nada cargado este viernes.' };
+  const { error } = await db.from('liquidaciones').upsert(filas, { onConflict: 'empleado_id,viernes' });
+  const saltados = todas.length - filas.length;
+  return error ? falla(error.message) : listo(`Variables en 0 para ${filas.length} empleados.${saltados ? ` ${saltados} sin tocar por estar controlados o pagados.` : ''}`);
 }

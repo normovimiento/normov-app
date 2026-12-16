@@ -32,7 +32,7 @@ test('el día de pago es viernes y no se descuenta más que el total', async () 
 });
 
 test('las unidades de pago vienen cargadas y son solo para administradores', async () => {
-  assert.equal((await como(ADM, () => q('select count(*)::int n from tarifas'))).rows[0].n, 5);
+  assert.equal((await como(ADM, () => q('select count(*)::int n from tarifas'))).rows[0].n, 7);
   assert.equal((await como(OPE, () => q('select count(*)::int n from tarifa_precios'))).rows[0].n, 0);
 });
 
