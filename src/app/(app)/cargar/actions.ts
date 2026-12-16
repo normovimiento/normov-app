@@ -110,6 +110,18 @@ export async function guardarViaje(e: EntradaCarga): Promise<Resultado> {
     costoUnit: costoUnit > 0 ? costoUnit : '', idViaje, autor: p.a.nombre,
   });
   if (avisoPlanilla) aviso += ` ${avisoPlanilla}`;
+  // Viaje de un frente de obra: además de PRINCIPAL, va a la hoja Viajes de Proyectos NORMOV (con el mismo ID de viaje)
+  if (v.frenteId?.trim()) {
+    if (!p.a.puedeEscribir('frentes')) aviso += ' No se anotó en la hoja Viajes del frente: no tenés permiso para cargar en Frentes de obra.';
+    else {
+      const avisoFrente = await encolar(supabase, 'frenteViaje', {
+        frenteId: v.frenteId.trim(), fecha, remito: numeroFinal.startsWith('SR-') ? '' : numeroFinal, idViaje, camion: v.camionHoja?.trim() || camion,
+        tipo: up(v.tipoEquipo) === 'ALQUILADO' ? 'ALQUILADO' : 'PROPIO', proveedor: up(v.proveedor), chofer, m3: cantidad, autor: p.a.nombre,
+      });
+      if (avisoFrente) aviso += ` ${avisoFrente}`;
+      revalidatePath('/frentes');
+    }
+  }
   refrescar();
   return { error: null, mensaje: `Viaje cargado${idViaje ? ` · ID ${idViaje}` : ''}${numeroFinal.startsWith('SR-') ? ' · sin número de remito' : ` · remito ${numeroFinal}`}.${aviso}` };
 }

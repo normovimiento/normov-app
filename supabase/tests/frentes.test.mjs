@@ -79,3 +79,9 @@ test('planeación: un viaje puede ser de un frente (sin pedido), se marca hecho 
   await q("delete from frentes where id = 'P-009 X'");
   assert.equal((await q('select count(*)::int n from plan_viajes where id = $1', [v2])).rows[0].n, 0);
 });
+
+test('frenteViaje: lo deja en la cola quien carga en frentes, y nadie más', async () => {
+  const ins = "insert into sheet_cola (tipo, datos) values ('frenteViaje', '{\"frenteId\":\"P-001 VA\",\"fecha\":\"2026-12-01\",\"m3\":32}'::jsonb)";
+  await como(ESC, () => q(ins));
+  await assert.rejects(() => como(VE, () => q(ins)), /row-level security|policy/i);
+});

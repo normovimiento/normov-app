@@ -2,7 +2,9 @@
    (el MISMO donde ya están _comun y sync-frentes). Es el sentido contrario del sync: lo que se carga en la app
    se escribe en la planilla, que sigue siendo la fuente.
 
-     horas → Proyectos NORMOV › Horas   (una fila por máquina: Fecha, ID proyecto, Proyecto, Equipo, Horas, Operador, Certificado vacío, Observaciones)
+     horas       → Proyectos NORMOV › Horas   (una fila por máquina: Fecha, ID proyecto, Proyecto, Equipo, Horas, Operador, Certificado vacío, Observaciones)
+     frenteViaje → Proyectos NORMOV › Viajes  (un viaje cargado en la app para un frente: va también a PRINCIPAL por app-a-planilla, con el mismo ID de viaje;
+                   las columnas con fórmula —Proyecto, precio, venta, alquiler, tipo de día— se copian de la fila anterior)
 
    Pide a la app (GET SYNC_URL + "/cola?destino=frentes") las cargas pendientes, las escribe y avisa cuáles salieron bien (POST).
    Después reenvía la planilla a la app (sincronizarFrentes) para que las horas aparezcan enseguida.
@@ -55,6 +57,7 @@ function llevarCargasDeLaAppAFrentes() {
 
 function escribirCargaFrente_(tipo, d) {
   if (tipo === 'horas') return escribirHoras_(d);
+  if (tipo === 'frenteViaje') return escribirViajeFrente_(d);
   throw new Error('tipo desconocido: ' + tipo);
 }
 
@@ -86,5 +89,39 @@ function escribirHoras_(d) {
     const letra = String.fromCharCode(65 + cId); // columna del ID (las hojas de esta planilla tienen pocas columnas)
     hoja.getRange(fila, cProy + 1).setFormula('=IFERROR(VLOOKUP(' + letra + fila + ',Proyectos!$A:$B,2,FALSE),"")');
   }
+  hoja.getRange(fila, cFecha + 1).setNumberFormat('dd/mm/yyyy');
+}
+
+/** Agrega un viaje a la hoja Viajes. Las columnas con fórmula se copian de la última fila (así quedan relativas a la fila nueva). */
+function escribirViajeFrente_(d) {
+  if (!d.frenteId || !d.fecha || !(Number(d.m3) > 0)) throw new Error('Viaje incompleto.');
+  const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Viajes');
+  if (!hoja) throw new Error('No se encontró la hoja Viajes.');
+  const ultCol = hoja.getLastColumn(), ultFila = hoja.getLastRow();
+  const titulos = hoja.getRange(1, 1, 1, ultCol).getValues()[0].map(normTitulo_);
+  const col = function (n) { return titulos.indexOf(n); };
+  const cFecha = col('fecha'), cId = col('id proyecto');
+  if (cFecha < 0 || cId < 0) throw new Error('La hoja Viajes no tiene las columnas Fecha e ID proyecto.');
+
+  // No repetir: si ese ID de viaje ya está en la hoja (por ejemplo, cargado a mano), no se vuelve a agregar
+  const cIdViaje = col('id viaje (principal)');
+  if (d.idViaje && cIdViaje >= 0 && ultFila > 1) {
+    const ids = hoja.getRange(2, cIdViaje + 1, ultFila - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === String(d.idViaje).trim()) return;
+  }
+
+  const fila = ultFila + 1;
+  const previa = ultFila > 1 ? hoja.getRange(ultFila, 1, 1, ultCol).getFormulas()[0] : [];
+  const partes = String(d.fecha).split('-').map(Number);
+  const valores = {
+    'fecha': new Date(partes[0], partes[1] - 1, partes[2]), 'id proyecto': d.frenteId,
+    'remito': /^\d+$/.test(String(d.remito || '')) ? Number(d.remito) : (d.remito || ''), 'id viaje (principal)': d.idViaje || '',
+    'camion': d.camion || '', 'propio / alquilado': d.tipo || '', 'proveedor': d.proveedor || '', 'chofer': d.chofer || '', 'm³': Number(d.m3),
+  };
+  titulos.forEach(function (t, c) {
+    const celda = hoja.getRange(fila, c + 1);
+    if (previa[c]) { hoja.getRange(ultFila, c + 1).copyTo(celda); return; } // columna con fórmula: se copia de la fila anterior
+    if (Object.prototype.hasOwnProperty.call(valores, t)) celda.setValue(valores[t]);
+  });
   hoja.getRange(fila, cFecha + 1).setNumberFormat('dd/mm/yyyy');
 }

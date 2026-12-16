@@ -19,5 +19,5 @@ export default async function FichaFrente({ params }: { params: Promise<{ id: st
 
   const supabase = await createClient();
   const { data } = await supabase.from('frente_archivos').select('id,tipo,nombre,path,notas,autor,creado').eq('frente_id', id).order('creado', { ascending: false });
-  return <Ficha datos={datos} id={id} archivos={(data ?? []) as Archivo[]} puedeEscribir={acceso.puedeEscribir('frentes')} />;
+  return <Ficha datos={datos} id={id} archivos={(data ?? []) as Archivo[]} puedeEscribir={acceso.puedeEscribir('frentes')} puedeCargarViaje={acceso.puedeEscribir('viajes')} />;
 }

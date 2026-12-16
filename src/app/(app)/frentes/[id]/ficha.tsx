@@ -6,11 +6,12 @@ import { Resumen } from './resumen';
 import { Documentos, type Archivo } from './documentos';
 import { Estado } from './estado';
 import { Horas } from './horas';
+import { Viajes } from './viajes';
 
 export type { Archivo };
-type Tab = 'res' | 'hs' | 'doc' | 'mov';
+type Tab = 'res' | 'hs' | 'vj' | 'doc' | 'mov';
 
-export function Ficha({ datos, id, archivos, puedeEscribir }: { datos: DatosFrentes; id: string; archivos: Archivo[]; puedeEscribir: boolean }) {
+export function Ficha({ datos, id, archivos, puedeEscribir, puedeCargarViaje }: { datos: DatosFrentes; id: string; archivos: Archivo[]; puedeEscribir: boolean; puedeCargarViaje: boolean }) {
   const hoy = useMemo(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }, []);
   const { frentes } = useMemo(() => enriquecer(datos, hoy), [datos, hoy]);
   const p = frentes.find((f) => f.id === id) as Frente;
@@ -32,7 +33,7 @@ export function Ficha({ datos, id, archivos, puedeEscribir }: { datos: DatosFren
         <div className="fr-note">{quien}</div>
         {p.desc && <p>{p.desc}</p>}
         <div className="fr-tabs" role="tablist" style={{ alignSelf: 'flex-start', marginTop: 8 }}>
-          {([['res', 'Resumen'], ...(esMaq(p) || p.horas.length ? [['hs', 'Horas máquina']] : []), ['doc', 'Documentos y plan'], ['mov', 'Estado, cobros y pagos']] as [Tab, string][]).map(([k, t]) => (
+          {([['res', 'Resumen'], ...(esMaq(p) || p.horas.length ? [['hs', 'Horas máquina']] : []), ...(puedeEscribir && puedeCargarViaje && !esMaq(p) ? [['vj', 'Cargar viajes']] : []), ['doc', 'Documentos y plan'], ['mov', 'Estado, cobros y pagos']] as [Tab, string][]).map(([k, t]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t}</button>
           ))}
         </div>
@@ -40,6 +41,7 @@ export function Ficha({ datos, id, archivos, puedeEscribir }: { datos: DatosFren
       <div className="fr-body">
         {tab === 'res' && <Resumen p={p} hoy={hoy} />}
         {tab === 'hs' && <Horas p={p} puedeEscribir={puedeEscribir} />}
+        {tab === 'vj' && <Viajes p={p} />}
         {tab === 'doc' && <Documentos p={p} archivos={archivos} docsPlanilla={docsPlanilla} puedeEscribir={puedeEscribir} />}
         {tab === 'mov' && <Estado p={p} />}
       </div>
