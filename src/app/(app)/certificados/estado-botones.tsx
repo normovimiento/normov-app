@@ -1,6 +1,6 @@
 'use client';
 import { useActionState } from 'react';
-import { setEstado } from './actions';
+import { setEstado, publicarEnPlanilla } from './actions';
 import { certNo } from '@/lib/format';
 import type { EstadoVisto, EstadoBase } from '@/lib/cert-estado';
 
@@ -30,5 +30,23 @@ export function EstadoBotones({ id, numero, estado, deLaPlanilla, esAdmin }: { i
       {state.error && <span className="pill bad">{state.error}</span>}
       {state.aviso && <span className="pill warn">{state.aviso}</span>}
     </div>
+  );
+}
+
+/** Certificados armados en la app antes de que se publicaran solos en la planilla. */
+export function PublicarBoton({ id }: { id: string }) {
+  const [state, formAction, pending] = useActionState(
+    async (_prev: { error: string | null; listo: boolean }): Promise<{ error: string | null; listo: boolean }> => ({ error: (await publicarEnPlanilla(id)).error, listo: true }),
+    { error: null, listo: false },
+  );
+  function publicar() {
+    if (confirm('¿Publicar este certificado en la Planilla NORMOV 2026? Toma el próximo N° de la planilla y marca sus viajes como Pendiente de aprobación. Si ya lo emitiste a mano en la planilla, no lo publiques (quedaría repetido).')) formAction();
+  }
+  return (
+    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+      <button type="button" className="btn sm" disabled={pending || (state.listo && !state.error)} onClick={publicar}>Publicar en la planilla</button>
+      {state.error && <span className="pill bad">{state.error}</span>}
+      {state.listo && !state.error && <span className="pill good">En camino: en unos minutos toma su N° de la planilla.</span>}
+    </span>
   );
 }

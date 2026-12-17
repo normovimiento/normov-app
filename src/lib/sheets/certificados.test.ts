@@ -17,6 +17,7 @@ test('lee el registro: estados, importes con formato, obra y viajes', () => {
   assert.equal(r.length, 2);
   assert.deepEqual([r[0].numero, r[0].estado, r[0].fecha_pago, r[0].total, r[0].cantidad, r[0].unidad], [1, 'aprobado', '2026-09-30', 520000, 18, 'm3']);
   assert.deepEqual([r[1].estado, r[1].cliente, r[1].obra, r[1].adicionales, r[1].fecha_pago], ['pendiente', 'MELIAN SA', 'OBRA NORTE', 50, null]);
+  assert.deepEqual([r[0].ref, r[1].ref], ['a', null]);
   assert.deepEqual(r[1].items, [{ id_viaje: 'V000009', fecha: '2026-09-20', remito: '222', cantidad: 6, precio: 20, total: 120 }]);
 });
 

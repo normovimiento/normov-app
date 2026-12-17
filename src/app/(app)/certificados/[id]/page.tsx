@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { certNo, fecha, money, num2, remito, UNIDAD } from '@/lib/format';
 import { PrintButton } from './print-button';
 import { Cobros, type Cobro } from './cobros';
-import { EstadoBotones } from '../estado-botones';
+import { EstadoBotones, PublicarBoton } from '../estado-botones';
 import { estadoCert, ETIQUETA_ESTADO, PILL_ESTADO, type EstadoBase } from '@/lib/cert-estado';
 import { getAcceso } from '@/lib/permisos';
 import { SinAcceso } from '@/components/sin-acceso';
@@ -33,6 +33,9 @@ export default async function VerCertificado({ params }: { params: Promise<{ id:
   if (falta0020) res = await leer(base);
   if (!res.data) return notFound();
   const c = res.data as unknown as Cert;
+  // migración 0042: certificado de la app que todavía se está publicando en la planilla
+  const pub = await supabase.from('certificados').select('planilla_pendiente').eq('id', id).maybeSingle();
+  const publicando = !pub.error && !!(pub.data as { planilla_pendiente?: boolean } | null)?.planilla_pendiente;
   const [cobradoRes, itemsCobro] = await Promise.all([
     supabase.from('v_cert_cobrado').select('cobrado').eq('certificado_id', id).maybeSingle(),
     supabase.from('cobranza_items').select('monto,cobranzas(id,numero,fecha,medio,observaciones,anulada)').eq('certificado_id', id),
@@ -64,10 +67,14 @@ export default async function VerCertificado({ params }: { params: Promise<{ id:
           {c.fecha_aprobacion && <span className="muted">Aprobado el {fecha(c.fecha_aprobacion)}</span>}
           {c.fecha_pago && <span className="muted">Pagado el {fecha(c.fecha_pago)}{c.forma_pago ? ` · ${c.forma_pago}` : ''}</span>}
           <div style={{ marginLeft: 'auto' }}>
-            {puedeCargar && <EstadoBotones id={id} numero={c.numero} estado={est.visto} deLaPlanilla={deLaPlanilla} esAdmin={acceso.esAdmin} />}
+            {puedeCargar && !publicando && <EstadoBotones id={id} numero={c.numero} estado={est.visto} deLaPlanilla={deLaPlanilla} esAdmin={acceso.esAdmin} />}
           </div>
         </div>
         <Cobros certId={id} numero={c.numero} saldo={est.saldo} cobros={cobros} puedeCobrar={!falta0020 && acceso.puedeEscribir('clientes')} deLaPlanilla={deLaPlanilla} hoy={hoy} />
+        {publicando && <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Publicándose en la Planilla NORMOV 2026: en unos minutos toma su N° de la planilla. Hasta entonces no se puede aprobar ni anular.</p>}
+        {!deLaPlanilla && !publicando && !falta0020 && !pub.error && puedeCargar && est.visto === 'pendiente' && (
+          <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Armado en la app y todavía no está en la planilla. <PublicarBoton id={id} /></p>
+        )}
         {deLaPlanilla && <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>Viene del registro de la planilla. Lo que cambies acá se copia allá en unos minutos.{c.observaciones ? ` Observaciones: ${c.observaciones}` : ''}</p>}
         {falta0020 && <div className="banner err">Falta correr la migración 0020_registro_certificados.sql en Supabase para registrar cobros y ver el registro de la planilla.</div>}
       </div>

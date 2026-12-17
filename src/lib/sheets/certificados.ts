@@ -7,6 +7,8 @@ export interface CertHoja {
   con_iva: boolean; neto: number; iva: number; adicionales: number; total: number; viajes: number; cantidad: number;
   estado: 'pendiente' | 'aprobado' | 'anulado'; fecha_aprobacion: string | null; fecha_pago: string | null; forma_pago: string | null;
   unidad_negocio: string | null; observaciones: string | null; cargado_por: string | null;
+  /** Columna Ref: en los publicados desde la app, el id del certificado en la app. */
+  ref: string | null;
   items: CertItemHoja[];
 }
 
@@ -70,7 +72,7 @@ export function parseCertificados(libro: Libro): CertHoja[] | null {
       estado, fecha_aprobacion: toISO(v('FECHA APROBACION')),
       // un pagado sin fecha cargada toma la de aprobación o emisión: lo que define "pagado" es que haya fecha
       fecha_pago: pagado ? toISO(v('FECHA PAGO')) ?? toISO(v('FECHA APROBACION')) ?? emision : null,
-      forma_pago: texto('FORMA DE PAGO'), unidad_negocio: texto('UNIDAD DE NEGOCIO'), observaciones: texto('OBSERVACIONES'), cargado_por: texto('CARGO'),
+      forma_pago: texto('FORMA DE PAGO'), unidad_negocio: texto('UNIDAD DE NEGOCIO'), observaciones: texto('OBSERVACIONES'), cargado_por: texto('CARGO'), ref: texto('REF'),
       items: its.map(({ id_viaje, fecha, remito, cantidad, precio, total }) => ({ id_viaje, fecha, remito, cantidad, precio, total })),
     });
   }

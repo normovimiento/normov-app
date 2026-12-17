@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { getAcceso } from '@/lib/permisos';
 import { encolar } from '@/lib/sheets/cola';
+import { publicarCertificado } from '@/lib/sheets/cert-planilla';
 import { certNo, fecha as fechaCorta } from '@/lib/format';
 
 const SIN_PERMISO = 'No tenés permiso para cargar en Certificados.';
@@ -35,7 +36,7 @@ export interface CrearCertificadoPayload {
   clienteId: string; desde: string; hasta: string; unidad: 'm3' | 't' | 'h'; emision: string; items: ItemPayload[];
 }
 
-export async function guardarCertificado(p: CrearCertificadoPayload): Promise<{ error: string | null; numero: number | null }> {
+export async function guardarCertificado(p: CrearCertificadoPayload): Promise<{ error: string | null; numero: number | null; aviso?: string | null }> {
   const acceso = await getAcceso();
   if (!acceso?.puedeEscribir('certificados')) return { error: SIN_PERMISO, numero: null };
   if (!p.clienteId || !p.desde || !p.hasta || !p.emision) return { error: 'Faltan datos del certificado.', numero: null };
@@ -58,8 +59,11 @@ export async function guardarCertificado(p: CrearCertificadoPayload): Promise<{ 
     }
     return { error: error.message, numero: null };
   }
+  // Además de la base, se publica en la Planilla NORMOV 2026 (REGISTRO CERTIFICADOS, CERT_ITEMS y estado de los viajes).
+  const cert = data as { id: string; numero: number } | null;
+  const aviso = cert ? await publicarCertificado(supabase, cert.id, acceso.nombre || acceso.email) : null;
   revalidatePath('/certificados');
-  return { error: null, numero: (data as { numero: number } | null)?.numero ?? null };
+  return { error: null, numero: cert?.numero ?? null, aviso };
 }
 
 const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Tucuman' });
@@ -72,8 +76,11 @@ export async function setEstado(id: string, estado: 'pendiente' | 'aprobado' | '
   if (estado === 'aprobado' && !acceso.esAdmin) return { error: 'Solo un administrador puede aprobar certificados.' };
   const supabase = await createClient();
   // Antes de la migración 0020 no existe la columna origen: se sigue como certificado propio de la app.
-  const previo = await supabase.from('certificados').select('numero,origen').eq('id', id).maybeSingle();
-  const cert = previo.data as { numero: number; origen: string } | null;
+  const previo = await supabase.from('certificados').select('numero,origen,planilla_pendiente').eq('id', id).maybeSingle();
+  const cert = (previo.error ? (await supabase.from('certificados').select('numero,origen').eq('id', id).maybeSingle()).data : previo.data) as
+    { numero: number; origen: string; planilla_pendiente?: boolean } | null;
+  // Recién armado en la app: hasta que la planilla le dé su N°, aprobarlo o anularlo no llegaría a la planilla ni a NORMOV Diego.
+  if (cert?.planilla_pendiente) return { error: 'Se está publicando en la planilla (tarda hasta 5 minutos). Esperá a que tome su N° de la planilla y probá de nuevo.' };
   const deLaPlanilla = cert?.origen === 'planilla';
   if (deLaPlanilla && estado === 'pendiente') return { error: 'La planilla no permite volver a pendiente: anulalo y emití uno nuevo.' };
   const { data, error } = await supabase.from('certificados').update({ estado }).eq('id', id).select('id');
@@ -125,4 +132,20 @@ export async function cobrarCertificado(c: CobroInput): Promise<{ error: string 
   refrescar(c.certificadoId);
   revalidatePath('/caja');
   return { error: null, aviso };
+}
+
+/** Certificados armados en la app antes de que se publicaran solos: se mandan a la planilla a pedido. */
+export async function publicarEnPlanilla(id: string): Promise<{ error: string | null; aviso?: string | null }> {
+  const acceso = await getAcceso();
+  if (!acceso?.puedeEscribir('certificados')) return { error: SIN_PERMISO };
+  if (!UUID.test(id)) return { error: 'Datos inválidos.' };
+  const supabase = await createClient();
+  const { data } = await supabase.from('certificados').select('estado,origen,planilla_pendiente').eq('id', id).maybeSingle();
+  const c = data as { estado: string; origen: string; planilla_pendiente: boolean } | null;
+  if (!c) return { error: 'No se encontró el certificado (¿falta correr la migración 0042?).' };
+  if (c.origen === 'planilla' || c.planilla_pendiente) return { error: 'Ya está publicado (o publicándose) en la planilla.' };
+  if (c.estado !== 'pendiente') return { error: 'Solo se publican certificados pendientes de aprobación.' };
+  const aviso = await publicarCertificado(supabase, id, acceso.nombre || acceso.email);
+  refrescar(id);
+  return aviso ? { error: aviso } : { error: null };
 }

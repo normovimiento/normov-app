@@ -67,12 +67,15 @@ export function ArmarCertificado({ clientes }: { clientes: Cliente[] }) {
     if (!items.length) { setMsg({ tipo: 'warn', texto: 'Agregá al menos un remito.' }); return; }
     setMsg(null);
     startTransition(async () => {
-      const { error, numero } = await guardarCertificado({
+      const { error, numero, aviso } = await guardarCertificado({
         clienteId, desde, hasta, unidad, emision,
         items: items.map(({ key: _key, ...rest }) => rest),
       });
       if (error) { setMsg({ tipo: 'bad', texto: error }); return; }
-      setMsg({ tipo: 'good', texto: `Certificado N° ${String(numero).padStart(4, '0')} guardado como pendiente.` });
+      const guardado = `Certificado N° ${String(numero).padStart(4, '0')} guardado como pendiente.`;
+      setMsg(aviso
+        ? { tipo: 'warn', texto: `${guardado} Pero no se mandó a la planilla: ${aviso}` }
+        : { tipo: 'good', texto: `${guardado} En unos minutos se publica en la Planilla NORMOV 2026 y toma el N° que le corresponde allá.` });
       setItems([]);
     });
   }
